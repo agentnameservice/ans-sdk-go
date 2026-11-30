@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/agentnameservice/ans-sdk-go/compare/v0.2.0...v0.2.1) (2026-11-30)
+
+
+### Miscellaneous
+
+* adopt ANS governance and contribution licensing ([#98](https://github.com/agentnameservice/ans-sdk-go/issues/98)) ([a36e019](https://github.com/agentnameservice/ans-sdk-go/commit/a36e0195b2dce5ece80c1c992bc72b686409fa5d))
+* **deps:** bump actions/setup-go ([#109](https://github.com/agentnameservice/ans-sdk-go/issues/109)) ([8025b79](https://github.com/agentnameservice/ans-sdk-go/commit/8025b79812ecc9423291e804fa69595aa887862a))
+
 ## [0.2.0](https://github.com/agentnameservice/ans-sdk-go/compare/v0.1.20...v0.2.0) (2026-11-05)
 
 
