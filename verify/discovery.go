@@ -14,22 +14,7 @@ import (
 
 type DiscoveryProfileType int
 
-const (
-	//DiscoveryProfileSVCB indicates we use the SVCB records
-	DiscoveryProfileSVCB DiscoveryProfileType = iota
-	//DiscoveryProfileTXT indicates we use TXT records
-	DiscoveryProfileTXT
-)
-
-const ANS_DNSAID = "ANS_DNSAID"
-const ANS_TXT = "ANS_TXT"
-
-const (
-	svcbKeyCap       dns.SVCBKey = 65400 // cap: metadata URL
-	svcbKeyCapSHA256 dns.SVCBKey = 65401 // cap-sha256: digest of metadata doc
-	svcbKeyBAP       dns.SVCBKey = 65402 // bap: authoritative agent-protocol token
-	svcbKeyWellKnown dns.SVCBKey = 65409 // well-known: RFC 8615 suffix
-)
+type discoveryLookupFunc func(ctx context.Context, fqdn models.Fqdn) ([]DiscoveryRecord, error)
 
 type DiscoveryRecord struct {
 	Type DiscoveryProfileType
@@ -65,6 +50,23 @@ type DiscoveryResolver interface {
 	// falling back to ANS_TXT), returning them without establishing verification.
 	LookupDiscovery(ctx context.Context, fqdn models.Fqdn) (DiscoveryLookupResult, error)
 }
+
+const (
+	//DiscoveryProfileSVCB indicates we use the SVCB records
+	DiscoveryProfileSVCB DiscoveryProfileType = iota
+	//DiscoveryProfileTXT indicates we use TXT records
+	DiscoveryProfileTXT
+)
+
+const ANS_DNSAID = "ANS_DNSAID"
+const ANS_TXT = "ANS_TXT"
+
+const (
+	svcbKeyCap       dns.SVCBKey = 65400 // cap: metadata URL
+	svcbKeyCapSHA256 dns.SVCBKey = 65401 // cap-sha256: digest of metadata doc
+	svcbKeyBAP       dns.SVCBKey = 65402 // bap: authoritative agent-protocol token
+	svcbKeyWellKnown dns.SVCBKey = 65409 // well-known: RFC 8615 suffix
+)
 
 func (d *DiscoveryRecord) Profile() string {
 	switch d.Type {
@@ -247,6 +249,28 @@ func parseTxtRecord(txt string) (*TxtDiscoveryRecord, error) {
 		}
 	}
 	return rec, nil
+}
+
+func resolveDiscovery(ctx context.Context, fqdn models.Fqdn, svcb, txt discoveryLookupFunc) (DiscoveryLookupResult, error) {
+	svcbRecords, err := svcb(ctx, fqdn)
+	if err != nil {
+		return DiscoveryLookupResult{}, err
+	}
+
+	if len(svcbRecords) > 0 {
+		return DiscoveryLookupResult{Found: true, Records: svcbRecords}, nil
+	}
+
+	txtRecords, err := txt(ctx, fqdn)
+	if err != nil {
+		return DiscoveryLookupResult{}, err
+	}
+
+	if len(txtRecords) > 0 {
+		return DiscoveryLookupResult{Found: true, Records: txtRecords}, nil
+	}
+
+	return DiscoveryLookupResult{Found: false}, nil
 }
 
 // nonEmptyUTF8 returns the string form of raw when it is valid, non-empty

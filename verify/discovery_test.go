@@ -1,10 +1,14 @@
 package verify
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
+	"reflect"
 	"testing"
 
+	"github.com/agentnameservice/ans-sdk-go/models"
 	"github.com/miekg/dns"
 )
 
@@ -396,6 +400,89 @@ func TestParseTxtRecord(t *testing.T) {
 			}
 			if tt.check != nil {
 				tt.check(t, got)
+			}
+		})
+	}
+}
+
+func TestResolveDiscovery(t *testing.T) {
+	ctx := context.Background()
+	fqdn, _ := models.NewFqdn("agent.example.com")
+
+	// a couple of sample wrapped records to return
+	svcbRec := DiscoveryRecord{Type: DiscoveryProfileSVCB, SVCB: &SvcbDiscoveryRecord{ProtocolToken: "mcp"}}
+	txtRec := DiscoveryRecord{Type: DiscoveryProfileTXT, TXT: &TxtDiscoveryRecord{ProtocolToken: "a2a"}}
+
+	tests := []struct {
+		name string
+
+		svcbRecords []DiscoveryRecord // what the svcb fake returns
+		svcbErr     error             // ...or an error
+		txtRecords  []DiscoveryRecord // what the txt fake returns
+		txtErr      error
+
+		wantFound     bool
+		wantErr       bool
+		wantRecords   []DiscoveryRecord // expected Records in the result
+		wantTXTCalled bool              // did we expect the fallback to fire?
+	}{
+		{
+			name:          "svcb has records, txt not called",
+			svcbRecords:   []DiscoveryRecord{svcbRec},
+			wantFound:     true,
+			wantRecords:   []DiscoveryRecord{svcbRec},
+			wantTXTCalled: false,
+		},
+		{
+			name:          "svcb empty falls back to txt",
+			svcbRecords:   nil, // empty = NotFound
+			txtRecords:    []DiscoveryRecord{txtRec},
+			wantFound:     true,
+			wantRecords:   []DiscoveryRecord{txtRec},
+			wantTXTCalled: true,
+		},
+		{
+			name:          "svcb error propagates, txt not called",
+			svcbErr:       errors.New("SERVFAIL"),
+			wantErr:       true,
+			wantFound:     false,
+			wantTXTCalled: false,
+		},
+		{
+			name:          "both empty is not found, no error",
+			svcbRecords:   nil,
+			txtRecords:    nil,
+			wantFound:     false,
+			wantErr:       false,
+			wantTXTCalled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			txtCalled := false
+
+			svcb := func(context.Context, models.Fqdn) ([]DiscoveryRecord, error) {
+				return tt.svcbRecords, tt.svcbErr
+			}
+			txt := func(context.Context, models.Fqdn) ([]DiscoveryRecord, error) {
+				txtCalled = true
+				return tt.txtRecords, tt.txtErr
+			}
+
+			got, err := resolveDiscovery(ctx, fqdn, svcb, txt)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr = %v", err, tt.wantErr)
+			}
+			if got.Found != tt.wantFound {
+				t.Errorf("Found = %v, want %v", got.Found, tt.wantFound)
+			}
+			if txtCalled != tt.wantTXTCalled {
+				t.Errorf("txt called = %v, want %v", txtCalled, tt.wantTXTCalled)
+			}
+			if !reflect.DeepEqual(got.Records, tt.wantRecords) {
+				t.Errorf("Records = %+v, want %+v", got.Records, tt.wantRecords)
 			}
 		})
 	}
