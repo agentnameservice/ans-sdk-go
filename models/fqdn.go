@@ -70,6 +70,11 @@ func (f Fqdn) TlsaName(port uint16) string {
 	return fmt.Sprintf("_%d._tcp.%s", port, f.value)
 }
 
+// AnsTxtName returns the _ans subdomain for this FQDN
+func (f Fqdn) AnsTxtName() string {
+	return "_ans." + f.value
+}
+
 // IsZero returns true if the Fqdn has not been set.
 func (f Fqdn) IsZero() bool {
 	return f.value == ""
