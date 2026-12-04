@@ -440,6 +440,7 @@ func TestPrintV2Payload(t *testing.T) {
 							},
 							DNSRecordsProvisioned: []models.DNSRecordAttestation{
 								{Name: "_ans-badge.example.com", Data: "v=ans-badge1", Type: "TXT"},
+								{Name: "_443._tcp.example.com", Data: "3 1 1 abcd", Type: "TLSA", DNSSECVerified: true},
 							},
 							MetadataHashes: map[string]string{"A2A": "SHA256:deadbeef1234"},
 						},
@@ -454,9 +455,11 @@ func TestPrintV2Payload(t *testing.T) {
 				"Identity Certs: 1", "SHA256:idcert1", "Not After",
 				"Server Certs: 1", "SHA256:srvcert1",
 				"DNS Records", "TXT _ans-badge.example.com: v=ans-badge1",
+				"TLSA _443._tcp.example.com: 3 1 1 abcd [DNSSEC]",
 				"Metadata Hashes", "deadbeef1234",
 				"Signature Info", "key-123",
 			},
+			absent: []string{"v=ans-badge1 [DNSSEC]"},
 		},
 		{
 			name: "minimal V2 payload omits empty sections",

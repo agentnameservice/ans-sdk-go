@@ -305,10 +305,17 @@ func printV2Attestations(att *models.AttestationsV2) {
 	if len(att.DNSRecordsProvisioned) > 0 {
 		fmt.Fprintln(os.Stdout, "  DNS Records Provisioned:")
 		for _, rec := range att.DNSRecordsProvisioned {
-			fmt.Fprintf(os.Stdout, "    %s %s: %s\n", rec.Type, rec.Name, rec.Data)
+			fmt.Fprintf(os.Stdout, "    %s %s: %s%s\n", rec.Type, rec.Name, rec.Data, dnssecMarker(rec))
 		}
 	}
 	printMetadataHashes(att.MetadataHashes)
+}
+
+func dnssecMarker(rec models.DNSRecordAttestation) string {
+	if rec.DNSSECVerified {
+		return " [DNSSEC]"
+	}
+	return ""
 }
 
 func printAttestedCerts(label string, certs []models.AttestedCert) {

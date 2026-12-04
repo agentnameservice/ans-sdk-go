@@ -53,8 +53,27 @@ func TestBadgeUnmarshalNormalizesBothSchemas(t *testing.T) {
 				{Fingerprint: "v2-srv-fp-b", Type: "X509-DV-SERVER", NotAfter: ptrTime(time.Date(2027, 8, 1, 0, 0, 0, 0, time.UTC))},
 			},
 			wantIdentity: []AttestedCert{{Fingerprint: "v2-id-fp-a", Type: "X509-OV-CLIENT", NotAfter: &notAfterA}},
-			wantDNS:      []DNSRecordAttestation{{Name: "_ans.agent.example.com", Data: "txt-data", Type: "TXT"}},
-			wantHashes:   map[string]string{"agent.json": "sha256-abc"},
+			wantDNS: []DNSRecordAttestation{
+				{Name: "_ans.agent.example.com", Data: "txt-data", Type: "TXT"},
+				{Name: "_443._tcp.agent.example.com", Data: "3 1 1 1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b", Type: "TLSA", DNSSECVerified: true},
+			},
+			wantHashes: map[string]string{"agent.json": "sha256-abc"},
+		},
+		{
+			name:          "V1 rotation arrays with notAfter, the shape the hosted log serves",
+			fixture:       "testdata/badge-v1-rotation.json",
+			schemaVersion: "V1",
+			wantServer: []AttestedCert{
+				{Fingerprint: "SHA256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210", Type: "X509-DV-SERVER", NotAfter: ptrTime(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))},
+				{Fingerprint: "SHA256:1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b", Type: "X509-DV-SERVER", NotAfter: &notAfterA},
+			},
+			wantIdentity: []AttestedCert{{Fingerprint: "SHA256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Type: "X509-OV-CLIENT", NotAfter: &notAfterA}},
+			wantDNS: []DNSRecordAttestation{
+				{Name: "_443._tcp.agent.example.com", Data: "3 1 1 1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b"},
+				{Name: "_ans-badge.agent.example.com", Data: "v=ans-badge1; version=v1.0.0; url=https://transparency.example.com/v1/agents/ans-003"},
+				{Name: "_ans.agent.example.com", Data: "v=ans1; version=v1.0.0; p=a2a; mode=direct; url=https://agent.example.com/a2a"},
+			},
+			wantHashes: map[string]string{"A2A": "SHA256:9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f"},
 		},
 	}
 	for _, tt := range tests {
@@ -69,16 +88,11 @@ func TestBadgeUnmarshalNormalizesBothSchemas(t *testing.T) {
 			}
 			assertCerts(t, "ServerCerts", att.ServerCerts, tt.wantServer)
 			assertCerts(t, "IdentityCerts", att.IdentityCerts, tt.wantIdentity)
-			if len(att.DNSRecordsProvisioned) != len(tt.wantDNS) {
-				t.Fatalf("DNSRecordsProvisioned = %+v, want %+v", att.DNSRecordsProvisioned, tt.wantDNS)
-			}
-			for i, rec := range tt.wantDNS {
-				if att.DNSRecordsProvisioned[i] != rec {
-					t.Errorf("DNSRecordsProvisioned[%d] = %+v, want %+v", i, att.DNSRecordsProvisioned[i], rec)
+			assertDNSRecords(t, att.DNSRecordsProvisioned, tt.wantDNS)
+			for k, want := range tt.wantHashes {
+				if got := att.MetadataHashes[k]; got != want {
+					t.Errorf("MetadataHashes[%q] = %q, want %q", k, got, want)
 				}
-			}
-			if len(tt.wantHashes) > 0 && att.MetadataHashes["agent.json"] != tt.wantHashes["agent.json"] {
-				t.Errorf("MetadataHashes = %+v, want %+v", att.MetadataHashes, tt.wantHashes)
 			}
 		})
 	}
@@ -98,6 +112,18 @@ func assertCerts(t *testing.T, field string, got, want []AttestedCert) {
 			t.Errorf("%s[%d].NotAfter = %v, want nil", field, i, got[i].NotAfter)
 		case want[i].NotAfter != nil && (got[i].NotAfter == nil || !got[i].NotAfter.Equal(*want[i].NotAfter)):
 			t.Errorf("%s[%d].NotAfter = %v, want %v", field, i, got[i].NotAfter, want[i].NotAfter)
+		}
+	}
+}
+
+func assertDNSRecords(t *testing.T, got, want []DNSRecordAttestation) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("DNSRecordsProvisioned = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("DNSRecordsProvisioned[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}
 }
@@ -152,15 +178,7 @@ func TestBadgeUnmarshalV1Variants(t *testing.T) {
 			if got := b.ServerCertFingerprints(); !equalStrings(got, tt.wantServer) {
 				t.Errorf("ServerCertFingerprints = %v, want %v", got, tt.wantServer)
 			}
-			got := b.Payload.Producer.Event.Attestations.DNSRecordsProvisioned
-			if len(got) != len(tt.wantDNS) {
-				t.Fatalf("DNSRecordsProvisioned = %+v, want %+v", got, tt.wantDNS)
-			}
-			for i := range tt.wantDNS {
-				if got[i] != tt.wantDNS[i] {
-					t.Errorf("DNSRecordsProvisioned[%d] = %+v, want %+v", i, got[i], tt.wantDNS[i])
-				}
-			}
+			assertDNSRecords(t, b.Payload.Producer.Event.Attestations.DNSRecordsProvisioned, tt.wantDNS)
 		})
 	}
 }
@@ -227,7 +245,7 @@ func TestBadgeUnmarshalRejects(t *testing.T) {
 // from, re-encodes in the V2 layout with schemaVersion stamped to match, and
 // decodes again without loss.
 func TestBadgeMarshalEmitsV2(t *testing.T) {
-	for _, fixture := range []string{"testdata/badge-v1.json", "testdata/badge-v2.json"} {
+	for _, fixture := range []string{"testdata/badge-v1.json", "testdata/badge-v1-rotation.json", "testdata/badge-v2.json"} {
 		t.Run(fixture, func(t *testing.T) {
 			in := loadBadgeFixture(t, fixture)
 			data, err := json.Marshal(in)
@@ -248,13 +266,10 @@ func TestBadgeMarshalEmitsV2(t *testing.T) {
 			if err := json.Unmarshal(data, &out); err != nil {
 				t.Fatalf("unmarshal round trip: %v; json=%s", err, data)
 			}
-			if !equalStrings(out.ServerCertFingerprints(), in.ServerCertFingerprints()) ||
-				!equalStrings(out.IdentityCertFingerprints(), in.IdentityCertFingerprints()) {
-				t.Errorf("fingerprints changed across round trip: %s", data)
-			}
-			if len(out.Payload.Producer.Event.Attestations.DNSRecordsProvisioned) != len(in.Payload.Producer.Event.Attestations.DNSRecordsProvisioned) {
-				t.Errorf("DNS records changed across round trip: %s", data)
-			}
+			inAtt, outAtt := in.Payload.Producer.Event.Attestations, out.Payload.Producer.Event.Attestations
+			assertCerts(t, "ServerCerts", outAtt.ServerCerts, inAtt.ServerCerts)
+			assertCerts(t, "IdentityCerts", outAtt.IdentityCerts, inAtt.IdentityCerts)
+			assertDNSRecords(t, outAtt.DNSRecordsProvisioned, inAtt.DNSRecordsProvisioned)
 			if out.Status != in.Status || out.Payload.LogID != in.Payload.LogID || out.AgentHost() != in.AgentHost() {
 				t.Errorf("envelope fields changed across round trip: %s", data)
 			}
@@ -311,6 +326,46 @@ func TestAttestedCertValidAt(t *testing.T) {
 			c := AttestedCert{Fingerprint: "x", NotAfter: tt.notAfter}
 			if got := c.ValidAt(now); got != tt.want {
 				t.Errorf("ValidAt = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestDNSRecordAttestationDNSSECVerified proves the flag survives a round trip
+// when set and stays off the wire when not, so a V2 encoding of a TXT record
+// matches what the RA seals byte for byte.
+func TestDNSRecordAttestationDNSSECVerified(t *testing.T) {
+	tests := []struct {
+		name       string
+		rec        DNSRecordAttestation
+		wantOnWire bool
+	}{
+		{
+			name:       "TLSA verified under DNSSEC",
+			rec:        DNSRecordAttestation{Name: "_443._tcp.agent.example.com", Data: "3 1 1 abcd", Type: "TLSA", DNSSECVerified: true},
+			wantOnWire: true,
+		},
+		{
+			name:       "TXT never carries the flag",
+			rec:        DNSRecordAttestation{Name: "_ans.agent.example.com", Data: "v=ans1", Type: "TXT"},
+			wantOnWire: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := json.Marshal(tt.rec)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if got := bytes.Contains(data, []byte(`"dnssecVerified":true`)); got != tt.wantOnWire {
+				t.Errorf("dnssecVerified on wire = %v, want %v: %s", got, tt.wantOnWire, data)
+			}
+			var out DNSRecordAttestation
+			if err := json.Unmarshal(data, &out); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if out != tt.rec {
+				t.Errorf("round trip = %+v, want %+v", out, tt.rec)
 			}
 		})
 	}

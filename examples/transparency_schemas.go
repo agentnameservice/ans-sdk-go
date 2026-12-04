@@ -148,7 +148,7 @@ func printV2Attestations(att *models.AttestationsV2) {
 		slog.Info("identity cert", "index", i, "type", c.Type, "fingerprint", c.Fingerprint)
 	}
 	for _, rec := range att.DNSRecordsProvisioned {
-		slog.Info("dns record provisioned", "name", rec.Name, "data", rec.Data, "type", rec.Type)
+		slog.Info("dns record provisioned", "name", rec.Name, "data", rec.Data, "type", rec.Type, "dnssecVerified", rec.DNSSECVerified)
 	}
 	if len(att.MetadataHashes) > 0 {
 		slog.Info("metadata hashes", "count", len(att.MetadataHashes))

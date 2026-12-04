@@ -21,7 +21,8 @@
             {"fingerprint": "v2-srv-fp-b", "type": "X509-DV-SERVER", "notAfter": "2027-08-01T00:00:00Z"}
           ],
           "dnsRecordsProvisioned": [
-            {"name": "_ans.agent.example.com", "data": "txt-data", "type": "TXT"}
+            {"name": "_ans.agent.example.com", "data": "txt-data", "type": "TXT"},
+            {"name": "_443._tcp.agent.example.com", "data": "3 1 1 1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b", "type": "TLSA", "dnssecVerified": true}
           ],
           "metadataHashes": {"agent.json": "sha256-abc"}
         },

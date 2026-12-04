@@ -141,22 +141,82 @@ func TestServerVerifier_V2BadgeFromWire(t *testing.T) {
 			"issuedAt":"2026-05-01T00:00:00Z","raId":"r","timestamp":"2026-05-01T00:00:00Z"
 		}}}
 	}`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(raw))
-	}))
-	defer server.Close()
-	badgeURL := server.URL + "/v1/agents/a"
-	badge, err := NewHTTPTransparencyLogClient().FetchBadge(context.Background(), badgeURL)
-	if err != nil {
-		t.Fatalf("FetchBadge: %v", err)
-	}
+	badge := fetchBadgeFromWire(t, raw)
 	verifier := newBadgeVerifierForHost(t, host, badge, true)
 	fqdn, _ := models.NewFqdn(host)
 	outcome := verifier.(*ServerVerifier).Verify(context.Background(), fqdn, createTestCertIdentity(host, fpA))
 	if !outcome.IsSuccess() {
 		t.Fatalf("Verify() = %v (%v), want verified", outcome.Type, outcome.Error)
 	}
+}
+
+// TestServerVerifier_V1RotationBadgeFromWire drives a V1 badge in the shape the
+// hosted log serves today, singular certs beside validServerCerts rotation
+// entries with notAfter, through JSON decoding and the HTTP client. The
+// rotated-out entry must be refused and the current one accepted, which holds
+// only while the V1 fold carries notAfter into the neutral shape.
+func TestServerVerifier_V1RotationBadgeFromWire(t *testing.T) {
+	host := "agent.example.com"
+	raw := `{
+		"status": "ACTIVE",
+		"schemaVersion": "V1",
+		"payload": {"logId":"l","producer":{"keyId":"k","signature":"s","event":{
+			"ansId":"a","ansName":"ans://v1.0.0.` + host + `","eventType":"AGENT_RENEWED",
+			"agent":{"host":"` + host + `","name":"Example","version":"v1.0.0"},
+			"attestations":{
+				"domainValidation":"ACME-DNS-01",
+				"identityCert":{"fingerprint":"` + fpB + `","type":"X509-OV-CLIENT"},
+				"serverCert":{"fingerprint":"` + fpA + `","type":"X509-DV-SERVER"},
+				"validIdentityCerts":[{"fingerprint":"` + fpB + `","type":"X509-OV-CLIENT","notAfter":"2099-01-01T00:00:00Z"}],
+				"validServerCerts":[
+					{"fingerprint":"` + fpC + `","type":"X509-DV-SERVER","notAfter":"2020-01-01T00:00:00Z"},
+					{"fingerprint":"` + fpA + `","type":"X509-DV-SERVER","notAfter":"2099-01-01T00:00:00Z"}
+				],
+				"dnsRecordsProvisioned":{"_ans.` + host + `":"v=ans1","_ans-badge.` + host + `":"v=ans-badge1"}
+			},
+			"issuedAt":"2026-05-01T00:00:00Z","raId":"r","timestamp":"2026-05-01T00:00:00Z"
+		}}}
+	}`
+	badge := fetchBadgeFromWire(t, raw)
+	verifier := newBadgeVerifierForHost(t, host, badge, true)
+	fqdn, _ := models.NewFqdn(host)
+
+	tests := []struct {
+		name     string
+		cert     string
+		wantType OutcomeType
+	}{
+		{name: "current rotation entry accepted", cert: fpA, wantType: OutcomeVerified},
+		{name: "rotated-out entry past notAfter refused", cert: fpC, wantType: OutcomeFingerprintMismatch},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			outcome := verifier.(*ServerVerifier).Verify(context.Background(), fqdn, createTestCertIdentity(host, tt.cert))
+			if outcome.Type != tt.wantType {
+				t.Fatalf("Verify() type = %v, want %v (error=%v)", outcome.Type, tt.wantType, outcome.Error)
+			}
+			if tt.wantType == OutcomeFingerprintMismatch && (!strings.Contains(outcome.Expected, fpA) || strings.Contains(outcome.Expected, fpC)) {
+				t.Errorf("Expected should list only the current candidate, got %q", outcome.Expected)
+			}
+		})
+	}
+}
+
+// fetchBadgeFromWire serves raw as a badge over HTTP and decodes it through the
+// production client, so tests run against the wire layout rather than a
+// hand-built struct.
+func fetchBadgeFromWire(t *testing.T, raw string) *models.Badge {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(raw))
+	}))
+	defer server.Close()
+	badge, err := NewHTTPTransparencyLogClient().FetchBadge(context.Background(), server.URL+"/v1/agents/a")
+	if err != nil {
+		t.Fatalf("FetchBadge: %v", err)
+	}
+	return badge
 }
 
 func TestCurrentFingerprints(t *testing.T) {

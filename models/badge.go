@@ -230,12 +230,16 @@ func (c AttestedCert) ValidAt(now time.Time) bool {
 }
 
 // DNSRecordAttestation is one DNS record the RA attests it provisioned for the
-// agent. Type is the DNS RR type ("TXT", "TLSA", "HTTPS"); it is empty for
-// records folded from the V1 map layout, which did not carry a type.
+// agent. Type is the DNS RR type ("TXT", "TLSA", "HTTPS", "SVCB"); it is empty
+// for records folded from the V1 map layout, which did not carry a type.
+// DNSSECVerified is true when the RA's resolver returned the DNSSEC
+// authenticated-data bit for the lookup behind this record. The RA sets it on
+// TLSA, SVCB and HTTPS records only; TXT records and V1 records never carry it.
 type DNSRecordAttestation struct {
-	Name string `json:"name"`
-	Data string `json:"data"`
-	Type string `json:"type,omitempty"`
+	Name           string `json:"name"`
+	Data           string `json:"data"`
+	Type           string `json:"type,omitempty"`
+	DNSSECVerified bool   `json:"dnssecVerified,omitempty"`
 }
 
 // attestationsV1Wire is the schema V1 attestations layout.
