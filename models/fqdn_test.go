@@ -216,3 +216,35 @@ func TestFqdn_IsZero(t *testing.T) {
 		})
 	}
 }
+
+func TestFqdn_AnsTxtName(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "simple fqdn",
+			input: "agent.example.com",
+			want:  "_ans.agent.example.com",
+		},
+		{
+			name:  "subdomain fqdn",
+			input: "ote.agent.cs3p.com",
+			want:  "_ans.ote.agent.cs3p.com",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fqdn, err := NewFqdn(tt.input)
+			if err != nil {
+				t.Fatalf("NewFqdn(%q) unexpected error: %v", tt.input, err)
+			}
+			got := fqdn.AnsTxtName()
+			if got != tt.want {
+				t.Errorf("AnsTxtName() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
