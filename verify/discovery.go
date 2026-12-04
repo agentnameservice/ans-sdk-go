@@ -1,6 +1,7 @@
 package verify
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net/url"
@@ -52,6 +53,17 @@ type TxtDiscoveryRecord struct {
 	ProtocolToken string
 	Mode          *string
 	URL           string
+}
+
+type DiscoveryLookupResult struct {
+	Found   bool
+	Records []DiscoveryRecord
+}
+
+type DiscoveryResolver interface {
+	// LookupDiscovery resolves an agent's discovery records (ANS_DNSAID SVCB,
+	// falling back to ANS_TXT), returning them without establishing verification.
+	LookupDiscovery(ctx context.Context, fqdn models.Fqdn) (DiscoveryLookupResult, error)
 }
 
 func (d *DiscoveryRecord) Profile() string {
