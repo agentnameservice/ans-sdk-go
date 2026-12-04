@@ -31,7 +31,7 @@ func (m *MockDiscoveryResolver) WithError(fqdn string, err error) *MockDiscovery
 	return m
 }
 
-func (m *MockDiscoveryResolver) LookupDiscovery(ctx context.Context, fqdn models.Fqdn) (DiscoveryLookupResult, error) {
+func (m *MockDiscoveryResolver) LookupDiscovery(_ context.Context, fqdn models.Fqdn) (DiscoveryLookupResult, error) {
 	key := strings.ToLower(fqdn.String())
 	if err, ok := m.errors[key]; ok {
 		return DiscoveryLookupResult{}, err
