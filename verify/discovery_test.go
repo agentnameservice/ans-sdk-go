@@ -162,6 +162,11 @@ func TestParseCapURL(t *testing.T) {
 }
 
 func TestParseSvcbRecord(t *testing.T) {
+	// A real 32-byte digest and its base64url (no padding) encoding, used by the
+	// "all optional params" case to exercise cap-sha256 decoding end to end.
+	optionalsDigest := sha256.Sum256([]byte("metadata"))
+	optionalsDigestB64 := base64.RawURLEncoding.EncodeToString(optionalsDigest[:])
+
 	tests := []struct {
 		name    string
 		svcb    *dns.SVCB
@@ -237,6 +242,38 @@ func TestParseSvcbRecord(t *testing.T) {
 				}
 				if got.ProtocolToken != "mcp" {
 					t.Errorf("ProtocolToken = %q, want %q", got.ProtocolToken, "mcp")
+				}
+			},
+		},
+		{
+			name: "all optional params populate the record",
+			svcb: &dns.SVCB{
+				Priority: 1,
+				Target:   "svc.example.com.",
+				Value: []dns.SVCBKeyValue{
+					&dns.SVCBLocal{KeyCode: svcbKeyBAP, Data: []byte("mcp")},
+					&dns.SVCBPort{Port: 8443},
+					&dns.SVCBLocal{KeyCode: svcbKeyCap, Data: []byte("https://example.com/meta")},
+					&dns.SVCBLocal{KeyCode: svcbKeyCapSHA256, Data: []byte(optionalsDigestB64)},
+					&dns.SVCBLocal{KeyCode: svcbKeyWellKnown, Data: []byte("ans")},
+				},
+			},
+			wantErr: false,
+			check: func(t *testing.T, got *SvcbDiscoveryRecord) {
+				if got.Port == nil || *got.Port != 8443 {
+					t.Errorf("Port = %v, want 8443", got.Port)
+				}
+				if got.MetadataURL == nil || *got.MetadataURL != "https://example.com/meta" {
+					t.Errorf("MetadataURL = %v, want https://example.com/meta", got.MetadataURL)
+				}
+				if got.MetadataSHA256 == nil || *got.MetadataSHA256 != optionalsDigest {
+					t.Errorf("MetadataSHA256 = %v, want the cap-sha256 digest", got.MetadataSHA256)
+				}
+				if got.WellKnown == nil || *got.WellKnown != "ans" {
+					t.Errorf("WellKnown = %v, want ans", got.WellKnown)
+				}
+				if got.TargetName != "svc.example.com." {
+					t.Errorf("TargetName = %q, want svc.example.com.", got.TargetName)
 				}
 			},
 		},
@@ -373,6 +410,18 @@ func TestParseTxtRecord(t *testing.T) {
 				}
 				if got.ProtocolToken != "a2a" {
 					t.Errorf("ProtocolToken = %q, want %q", got.ProtocolToken, "a2a")
+				}
+			},
+		},
+		{
+			// Conformant records do not repeat a key; if one does, the last
+			// value wins (this matches the Rust reference's parser).
+			name:    "duplicate key takes the last value",
+			txt:     "v=ans1;p=a2a;p=mcp;url=https://example.com",
+			wantErr: false,
+			check: func(t *testing.T, got *TxtDiscoveryRecord) {
+				if got.ProtocolToken != "mcp" {
+					t.Errorf("ProtocolToken = %q, want %q (last value wins)", got.ProtocolToken, "mcp")
 				}
 			},
 		},
