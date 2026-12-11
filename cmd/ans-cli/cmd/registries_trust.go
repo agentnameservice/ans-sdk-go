@@ -368,7 +368,7 @@ func selectRoots(roots []trust.Root, only []string) ([]trust.Root, error) {
 type showReport struct {
 	Registry     string                 `json:"registry"`
 	Operator     string                 `json:"operator"`
-	RA           string                 `json:"ra"`
+	RA           string                 `json:"ra,omitempty"`
 	TL           string                 `json:"tl"`
 	IdentityCA   *registries.IdentityCA `json:"identityCa,omitempty"`
 	ConfigDir    string                 `json:"configDir,omitempty"`
@@ -434,7 +434,7 @@ func firstUnexpected(err error, expected ...error) error {
 
 func printShow(w io.Writer, r showReport, keysErr, rootsErr error) {
 	fmt.Fprintf(w, "Registry:               %s (%s)\n", r.Registry, r.Operator)
-	fmt.Fprintf(w, "Registration Authority: %s\n", r.RA)
+	fmt.Fprintf(w, "Registration Authority: %s\n", raLabel(r.RA))
 	fmt.Fprintf(w, "Transparency Log:       %s\n", r.TL)
 	if r.IdentityCA != nil {
 		fmt.Fprintf(w, "Identity CA bundle:     %s\n                        sha256 %s (a reference, not a trust anchor)\n", r.IdentityCA.URL, r.IdentityCA.SHA256)

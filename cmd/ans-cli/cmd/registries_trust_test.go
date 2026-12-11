@@ -81,11 +81,20 @@ func (s *logSigner) signedCheckpoint(t *testing.T, size uint64) []byte {
 	return []byte(body + "\n— " + s.name + " " + base64.StdEncoding.EncodeToString(blob) + "\n")
 }
 
-// withRegistry installs a one-entry directory whose test environment has the
-// given RA, TL, and optional identity CA reference.
-func withRegistry(t *testing.T, ca *registries.IdentityCA) registries.Selected {
+// withRegistry installs a one-entry directory whose test environment has an
+// RA, the test log as its TL, and the given optional identity CA reference.
+func withRegistry(t *testing.T, ca *registries.IdentityCA) {
 	t.Helper()
-	env := map[string]any{"ra": "https://ra.test.example.com", "tl": testLogOrigin}
+	withRegistryRA(t, "https://ra.test.example.com", ca)
+}
+
+// withRegistryRA is withRegistry with a chosen RA origin; an empty ra lists none.
+func withRegistryRA(t *testing.T, ra string, ca *registries.IdentityCA) {
+	t.Helper()
+	env := map[string]any{"tl": testLogOrigin}
+	if ra != "" {
+		env["ra"] = ra
+	}
 	if ca != nil {
 		env["identityCa"] = map[string]string{"url": ca.URL, "sha256": ca.SHA256}
 	}
@@ -107,11 +116,6 @@ func withRegistry(t *testing.T, ca *registries.IdentityCA) registries.Selected {
 	prev := knownRegistries
 	knownRegistries = func() (registries.List, error) { return list, nil }
 	t.Cleanup(func() { knownRegistries = prev })
-	sel, err := list.Select("example/test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sel
 }
 
 func testCA(t *testing.T, cn string, isCA bool) *x509.Certificate {
@@ -649,6 +653,7 @@ func TestRunShowRegistry(t *testing.T) {
 	tests := []struct {
 		name      string
 		ca        *registries.IdentityCA
+		noRA      bool
 		setup     func(t *testing.T, dir string)
 		configDir string
 		asJSON    bool
@@ -660,6 +665,22 @@ func TestRunShowRegistry(t *testing.T) {
 			name:    "nothing saved",
 			ca:      ref,
 			wantOut: []string{"Registry:               example/test (Example)", "Transparency Log:       " + testLogOrigin, "a reference, not a trust anchor", "Saved transparency log keys: none", "fetch-keys example/test", "Trusted CA roots: none", "trust-roots example/test --bundle"},
+		},
+		{
+			name:    "RA listed",
+			wantOut: []string{"Registration Authority: https://ra.test.example.com"},
+		},
+		{
+			name:    "no RA listed",
+			noRA:    true,
+			wantOut: []string{"Registration Authority: (not public)", "Transparency Log:       " + testLogOrigin},
+		},
+		{
+			name:    "json with no RA listed omits the key",
+			noRA:    true,
+			asJSON:  true,
+			wantOut: []string{`"tl": "` + testLogOrigin + `"`},
+			notOut:  []string{`"ra"`},
 		},
 		{
 			name:    "no identity CA published",
@@ -697,7 +718,7 @@ func TestRunShowRegistry(t *testing.T) {
 			name:   "json with nothing saved has empty arrays",
 			asJSON: true,
 			wantOut: []string{
-				`"registry": "example/test"`, `"savedKeys": []`, `"trustedRoots": []`,
+				`"registry": "example/test"`, `"ra": "https://ra.test.example.com"`, `"savedKeys": []`, `"trustedRoots": []`,
 			},
 		},
 		{
@@ -721,7 +742,11 @@ func TestRunShowRegistry(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			withRegistry(t, tt.ca)
+			if tt.noRA {
+				withRegistryRA(t, "", tt.ca)
+			} else {
+				withRegistry(t, tt.ca)
+			}
 			dir := t.TempDir()
 			if tt.configDir == "-" {
 				dir = ""

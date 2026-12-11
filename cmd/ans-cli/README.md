@@ -128,7 +128,7 @@ ans-cli registries --json
 ans-cli registries show <id>/<environment>
 ```
 
-`registries show` prints one environment's endpoints, the identity CA bundle reference the directory publishes for it (a pointer, not a trust anchor), and the trust material saved for it: the transparency log keys and the CA roots you have accepted. The subcommands below manage that material.
+`registries show` prints one environment's endpoints (the Registration Authority reads `(not public)` when the environment lists none), the identity CA bundle reference the directory publishes for it (a pointer, not a trust anchor), and the trust material saved for it: the transparency log keys and the CA roots you have accepted. The subcommands below manage that material.
 
 #### Trust configuration
 
