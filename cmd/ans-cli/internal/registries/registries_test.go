@@ -97,7 +97,7 @@ func TestParseRejects(t *testing.T) {
 		{"missing operator", `{"schemaVersion": 1, "registries": [{"id": "a", "environments": {"test": {"ra": "https://r", "tl": "https://t"}}}]}`, "a: operator is required"},
 		{"no environments", `{"schemaVersion": 1, "registries": [{"id": "a", "operator": "A"}]}`, "at least one environment"},
 		{"unknown environment", `{"schemaVersion": 1, "registries": [` + entry(`"staging": {"ra": "https://r", "tl": "https://t"}`) + `]}`, `unknown environment "staging"`},
-		{"missing ra", `{"schemaVersion": 1, "registries": [` + entry(`"test": {"tl": "https://t"}`) + `]}`, `test: ra: "" is not an https origin`},
+		{"missing tl", `{"schemaVersion": 1, "registries": [` + entry(`"test": {"ra": "https://r"}`) + `]}`, `test: tl: "" is not an https origin`},
 		{"ra with path", `{"schemaVersion": 1, "registries": [` + entry(`"test": {"ra": "https://r.example/v1", "tl": "https://t"}`) + `]}`, "test: ra:"},
 		{"tl http", `{"schemaVersion": 1, "registries": [` + entry(`"test": {"ra": "https://r", "tl": "http://t.example"}`) + `]}`, `test: tl: "http://t.example" is not an https origin`},
 		{"tl without host", `{"schemaVersion": 1, "registries": [` + entry(`"test": {"ra": "https://r", "tl": "https://"}`) + `]}`, "test: tl:"},
@@ -112,6 +112,36 @@ func TestParseRejects(t *testing.T) {
 			_, err := Parse([]byte(tt.body))
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Parse error = %v, want containing %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseOptionalRA(t *testing.T) {
+	doc := func(env string) string {
+		return `{"schemaVersion": 1, "registries": [{"id": "a", "operator": "A", "environments": {"production": ` + env + `}}]}`
+	}
+	tests := []struct {
+		name   string
+		env    string
+		wantRA string
+	}{
+		{name: "ra listed", env: `{"ra": "https://ra.example", "tl": "https://tl.example"}`, wantRA: "https://ra.example"},
+		{name: "ra omitted", env: `{"tl": "https://tl.example"}`},
+		{name: "ra omitted with identityCa", env: `{"tl": "https://tl.example", "identityCa": {"url": "https://tl.example/ca.pem", "sha256": "` + strings.Repeat("a", 64) + `"}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, err := Parse([]byte(doc(tt.env)))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			sel, err := l.Select("a/production")
+			if err != nil {
+				t.Fatalf("Select: %v", err)
+			}
+			if sel.Environment.RA != tt.wantRA || sel.Environment.TL != "https://tl.example" {
+				t.Errorf("environment = %+v, want ra %q tl https://tl.example", sel.Environment, tt.wantRA)
 			}
 		})
 	}

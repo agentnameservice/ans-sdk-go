@@ -49,6 +49,11 @@ var ErrEnvironmentRequired = errors.New("registry environment required")
 // registry does not run.
 var ErrUnknownEnvironment = errors.New("unknown registry environment")
 
+// ErrNoRA reports a registry environment that lists no Registration Authority.
+// The operator's RA is not public, so only that environment's Transparency Log
+// is reachable through the directory.
+var ErrNoRA = errors.New("registry environment lists no Registration Authority")
+
 // Environment names the directory may carry.
 const (
 	EnvironmentProduction = "production"
@@ -72,10 +77,11 @@ type Registry struct {
 	Environments  map[string]Environment `json:"environments"`
 }
 
-// Environment is one deployment of a registry: a Registration Authority and
-// the Transparency Log it publishes to.
+// Environment is one deployment of a registry: a Transparency Log and the
+// Registration Authority that publishes to it. RA is empty when the operator's
+// RA is not public.
 type Environment struct {
-	RA         string      `json:"ra"`
+	RA         string      `json:"ra,omitempty"`
 	TL         string      `json:"tl"`
 	IdentityCA *IdentityCA `json:"identityCa,omitempty"`
 }
@@ -168,7 +174,8 @@ func (l List) Select(value string) (Selected, error) {
 // requires: schemaVersion 1, at least one entry, unique ids matching
 // ^[a-z0-9]+(-[a-z0-9]+)*$, a named operator, https documentation and
 // identityCa URLs, a 64-digit lower-case hex sha256, and for every environment
-// a known name and https origins for the RA and TL. updatedAt is not checked.
+// a known name, an https origin for the TL, and an https origin for the RA when
+// one is listed. updatedAt is not checked.
 func Parse(data []byte) (List, error) {
 	var l List
 	if err := json.Unmarshal(data, &l); err != nil {
@@ -223,8 +230,10 @@ func validateRegistry(r Registry) error {
 }
 
 func validateEnvironment(env Environment) error {
-	if err := validateOrigin(env.RA); err != nil {
-		return fmt.Errorf("ra: %w", err)
+	if env.RA != "" {
+		if err := validateOrigin(env.RA); err != nil {
+			return fmt.Errorf("ra: %w", err)
+		}
 	}
 	if err := validateOrigin(env.TL); err != nil {
 		return fmt.Errorf("tl: %w", err)

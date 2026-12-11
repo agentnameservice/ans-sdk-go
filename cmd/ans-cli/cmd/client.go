@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentnameservice/ans-sdk-go/ans"
 	"github.com/agentnameservice/ans-sdk-go/cmd/ans-cli/internal/config"
+	"github.com/agentnameservice/ans-sdk-go/cmd/ans-cli/internal/registries"
 )
 
 const (
@@ -82,6 +83,7 @@ func authOption(cfg *config.Config) (ans.Option, string, error) {
 
 // resolveBaseURL applies the RA URL precedence: an explicit --base-url /
 // ANS_BASE_URL, then the --registry <id>/<environment> entry, else ErrNoBaseURL.
+// A selected environment that lists no RA yields registries.ErrNoRA.
 func resolveBaseURL(cfg *config.Config) (string, error) {
 	if cfg.BaseURL != "" {
 		return cfg.BaseURL, nil
@@ -90,8 +92,11 @@ func resolveBaseURL(cfg *config.Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if urls.ra == "" {
-		return "", config.ErrNoBaseURL
+	if urls.ra != "" {
+		return urls.ra, nil
 	}
-	return urls.ra, nil
+	if cfg.Registry != "" {
+		return "", fmt.Errorf("%w: %s; pass --base-url if you can reach its RA", registries.ErrNoRA, cfg.Registry)
+	}
+	return "", config.ErrNoBaseURL
 }

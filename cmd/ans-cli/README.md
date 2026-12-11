@@ -120,7 +120,7 @@ Bearer tokens can expire; for long-lived automation and `events --follow`, use a
 
 ### registries
 
-List the known public ANS registries built into this binary, one row per registry environment, with the `ans-spec` ref the directory was fetched from. Pass `--json` for the full document. Select a row on any command with `--registry <id>/<environment>` or `ANS_REGISTRY`.
+List the known public ANS registries built into this binary, one row per registry environment, with the `ans-spec` ref the directory was fetched from. Pass `--json` for the full document. Select a row on any command with `--registry <id>/<environment>` or `ANS_REGISTRY`. An environment whose Registration Authority is not public lists none and shows `(not public)`: `badge` works through it, and commands that call the RA fail with a message naming the environment unless `--base-url` is given.
 
 ```bash
 ans-cli registries
