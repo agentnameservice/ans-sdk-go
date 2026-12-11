@@ -808,6 +808,11 @@ func TestResolveTransparencyURL(t *testing.T) {
 			want:       "https://tl.example.com",
 		},
 		{
+			name:       "environment without an RA still supplies the log URL",
+			registryID: "logonly/production",
+			want:       "https://tl.logonly.example",
+		},
+		{
 			name:       "unknown registry is an error",
 			registryID: "nope/production",
 			wantErr:    []string{"unknown registry", "example"},

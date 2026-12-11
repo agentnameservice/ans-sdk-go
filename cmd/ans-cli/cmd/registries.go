@@ -17,7 +17,10 @@ import (
 //nolint:gochecknoglobals // swapped by tests, mirrors the ldflags-injected globals in root.go
 var knownRegistries = registries.Known
 
-const registriesTablePadding = 2
+const (
+	registriesTablePadding = 2
+	raNotPublic            = "(not public)"
+)
 
 func buildRegistriesCmd() *cobra.Command {
 	return &cobra.Command{
@@ -29,7 +32,9 @@ The directory comes from the ANS specification repository
 (https://github.com/agentnameservice/ans-spec, registries/known-registries.json)
 and is injected when a release is built. Pass --registry <id>/<environment>
 to any command to use that environment's Registration Authority and
-Transparency Log URLs.
+Transparency Log URLs. An environment whose Registration Authority is not
+public lists none: commands that read the Transparency Log work through it,
+and commands that call the RA need --base-url.
 
 Being listed is not an endorsement and does not make a registry trusted.
 No entry is a default, and the directory carries no log keys or trust
@@ -73,7 +78,7 @@ func writeRegistriesTable(w io.Writer, list registries.List) error {
 	for _, r := range list.Registries {
 		for _, name := range r.EnvironmentNames() {
 			env := r.Environments[name]
-			fmt.Fprintf(tw, "%s%s%s\t%s\t%s\t%s\n", r.ID, registries.Separator, name, r.Operator, env.RA, env.TL)
+			fmt.Fprintf(tw, "%s%s%s\t%s\t%s\t%s\n", r.ID, registries.Separator, name, r.Operator, raLabel(env.RA), env.TL)
 		}
 	}
 	if err := tw.Flush(); err != nil {
@@ -87,7 +92,15 @@ func writeRegistriesTable(w io.Writer, list registries.List) error {
 	return nil
 }
 
+func raLabel(ra string) string {
+	if ra == "" {
+		return raNotPublic
+	}
+	return ra
+}
+
 // registryURLs is the pair of base URLs a selected registry environment supplies.
+// ra is empty when the environment lists no Registration Authority.
 type registryURLs struct {
 	ra string
 	tl string
@@ -109,6 +122,6 @@ func resolveRegistryURLs(value string) (registryURLs, error) {
 	if err != nil {
 		return registryURLs{}, err
 	}
-	fmt.Fprintf(os.Stderr, "Using registry %s (%s): RA %s, TL %s\n", sel, sel.Registry.Operator, sel.Environment.RA, sel.Environment.TL)
+	fmt.Fprintf(os.Stderr, "Using registry %s (%s): RA %s, TL %s\n", sel, sel.Registry.Operator, raLabel(sel.Environment.RA), sel.Environment.TL)
 	return registryURLs{ra: sel.Environment.RA, tl: sel.Environment.TL}, nil
 }

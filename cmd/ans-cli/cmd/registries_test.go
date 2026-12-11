@@ -30,6 +30,13 @@ const registriesFixture = `{
       "environments": {
         "test": {"ra": "https://ra.other.example", "tl": "https://tl.other.example"}
       }
+    },
+    {
+      "id": "logonly",
+      "operator": "Log Only",
+      "environments": {
+        "production": {"tl": "https://tl.logonly.example"}
+      }
     }
   ]
 }`
@@ -72,8 +79,9 @@ func TestRunRegistries_Table(t *testing.T) {
 	for _, want := range []string{
 		"ans-spec v9.9.9",
 		"REGISTRY", "OPERATOR", "REGISTRATION AUTHORITY", "TRANSPARENCY LOG",
-		"example/production", "example/test", "other/test",
+		"example/production", "example/test", "other/test", "logonly/production",
 		"https://ra.example.com", "https://tl.test.example.com", "https://tl.other.example",
+		"(not public)", "https://tl.logonly.example",
 		"example documentation: https://example.com/docs/ans",
 	} {
 		if !strings.Contains(got, want) {
@@ -108,11 +116,22 @@ func TestRunRegistries_JSON(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
 		t.Fatalf("output is not JSON: %v\n%s", err, out.String())
 	}
-	if doc.SpecRef != "v9.9.9" || len(doc.Registries) != 2 || doc.Registries[0].ID != "example" {
+	if doc.SpecRef != "v9.9.9" || len(doc.Registries) != 3 || doc.Registries[0].ID != "example" {
 		t.Fatalf("unexpected JSON: %s", out.String())
 	}
 	if got := doc.Registries[0].Environments["production"].TL; got != "https://tl.example.com" {
 		t.Errorf("production tl = %q", got)
+	}
+	var raw struct {
+		Registries []struct {
+			Environments map[string]map[string]json.RawMessage `json:"environments"`
+		} `json:"registries"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &raw); err != nil {
+		t.Fatalf("output is not JSON: %v", err)
+	}
+	if _, listed := raw.Registries[2].Environments["production"]["ra"]; listed {
+		t.Errorf("an environment without an RA should carry no ra key:\n%s", out.String())
 	}
 }
 
@@ -162,6 +181,8 @@ func TestResolveBaseURL(t *testing.T) {
 		{name: "environment is required", cfg: config.Config{Registry: "example"}, wantErrIs: registries.ErrEnvironmentRequired, wantSub: "example/<environment>"},
 		{name: "unknown environment", cfg: config.Config{Registry: "example/staging"}, wantErrIs: registries.ErrUnknownEnvironment},
 		{name: "unknown registry", cfg: config.Config{Registry: "nope/production"}, wantErrIs: registries.ErrUnknownRegistry},
+		{name: "environment without an RA", cfg: config.Config{Registry: "logonly/production"}, wantErrIs: registries.ErrNoRA, wantSub: "logonly/production"},
+		{name: "explicit base URL wins over an environment without an RA", cfg: config.Config{BaseURL: "https://flag.example", Registry: "logonly/production"}, want: "https://flag.example"},
 		{name: "nothing configured", cfg: config.Config{}, wantErrIs: config.ErrNoBaseURL, wantSub: "--registry"},
 	}
 	for _, tt := range tests {
