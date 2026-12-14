@@ -176,8 +176,8 @@ func TestDiscoverManifest(t *testing.T) {
 	if err := os.WriteFile(yamlPath, []byte(validYAMLRecipe), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readiness.DiscoverManifest(dir, ""); err == nil || !strings.Contains(err.Error(), "ambiguous_manifest") {
-		t.Fatalf("expected ambiguous_manifest, got: %v", err)
+	if _, ambErr := readiness.DiscoverManifest(dir, ""); ambErr == nil || !strings.Contains(ambErr.Error(), "ambiguous_manifest") {
+		t.Fatalf("expected ambiguous_manifest, got: %v", ambErr)
 	}
 	got, err = readiness.DiscoverManifest(dir, "ans.yaml")
 	if err != nil || filepath.Base(got) != "ans.yaml" {

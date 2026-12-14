@@ -37,18 +37,13 @@ const (
 )
 
 // ErrUnsupportedSchemaVersion indicates an unknown readiness schema version.
-//
-//nolint:gochecknoglobals // sentinel error
 var ErrUnsupportedSchemaVersion = errors.New("unsupported readiness schema version")
 
 // ErrSchemaDigestMismatch indicates the embedded schema bytes do not match
 // the pinned immutable SHA-256 digest.
-//
-//nolint:gochecknoglobals // sentinel error
 var ErrSchemaDigestMismatch = errors.New("embedded schema digest mismatch")
 
 //go:embed schemas/ans-readiness.v1.schema.json
-//nolint:gochecknoglobals // read-only embedded schema filesystem
 var embeddedSchemas embed.FS
 
 // SchemaBytes returns the embedded JSON Schema bytes for version after

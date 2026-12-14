@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -122,7 +123,7 @@ func Evaluate(ctx context.Context, opts CheckOptions) (*Artifact, error) {
 			NetworkMode: networkOffline,
 			Notes:       []string{"Recipe failed strict parsing before semantic checks could run."},
 		}
-		return art, nil
+		return art, nil //nolint:nilerr // parse failure is reported as structured RCP-001 finding in artifact
 	}
 
 	art.SourceURL = rec.Source.URL
@@ -745,17 +746,17 @@ func validatePublicHTTPSURL(raw string, rejectQuery, allowReserved bool) error {
 		return fmt.Errorf("URL scheme %q is not allowed; must be https", u.Scheme)
 	}
 	if u.User != nil {
-		return fmt.Errorf("URL must not contain embedded credentials")
+		return errors.New("URL must not contain embedded credentials")
 	}
 	if u.Fragment != "" {
-		return fmt.Errorf("URL must not contain a fragment")
+		return errors.New("URL must not contain a fragment")
 	}
 	if rejectQuery && u.RawQuery != "" {
-		return fmt.Errorf("endpoint URL must not contain query parameters")
+		return errors.New("endpoint URL must not contain query parameters")
 	}
 	host := u.Hostname()
 	if host == "" {
-		return fmt.Errorf("URL is missing a host")
+		return errors.New("URL is missing a host")
 	}
 	return validateHost(host, allowReserved)
 }
