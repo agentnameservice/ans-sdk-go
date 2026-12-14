@@ -34,6 +34,7 @@ func TestBuildRootCmd(t *testing.T) {
 		"generate-csr",
 		"get-identity-certs",
 		"get-server-certs",
+		"readiness",
 		"register",
 		"resolve",
 		"revoke",
