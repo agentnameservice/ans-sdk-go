@@ -51,6 +51,8 @@ func TestRunNarratesEveryScenario(t *testing.T) {
 		"stale     ans://v1.0.0.billing.acme.example      leaf 3   status token expired 10 minutes ago",
 		// client side: genuine callee
 		"TLS handshake with payments.acme.example: certificate CN=payments.acme.example",
+		"receipt: log signature verified and Merkle path walked",
+		"TLS certificate fingerprint and requested hostname match the status token",
 		"VERIFIED (tier FullScitt). Now connect: POST /v1/pay",
 		"verify  VerifyWithScitt: verification succeeded",
 		"fqdn=payments.acme.example tier=FullScitt tree_size=1 leaf_index=0 agent_status=ACTIVE",
@@ -114,9 +116,13 @@ func TestCLI(t *testing.T) {
 		wantCode   int
 		wantStdout string
 		wantStderr string
+		wantClears int
 	}{
 		{name: "no flags runs the demo", wantStdout: "Verify, then connect."},
-		{name: "pace as record.sh passes it", args: []string{"--pace", "1ns"}, wantStdout: "Verify, then connect."},
+		{
+			name: "pace as record.sh passes it", args: []string{"--pace", "1ns"},
+			wantStdout: "Verify, then connect.", wantClears: 1 + len(slideOrder),
+		},
 		{name: "help prints usage", args: []string{"-h"}, wantStderr: "delay between narrated lines"},
 		{name: "pace is not a duration", args: []string{"--pace", "fast"}, wantCode: exitUsage, wantStderr: "invalid value"},
 		{name: "unknown flag", args: []string{"--speed", "2"}, wantCode: exitUsage, wantStderr: "not defined"},
@@ -135,6 +141,9 @@ func TestCLI(t *testing.T) {
 			}
 			if !strings.Contains(stripANSI(stdout.String()), tt.wantStdout) {
 				t.Errorf("stdout missing %q", tt.wantStdout)
+			}
+			if got := strings.Count(stdout.String(), ansiClear); got != tt.wantClears {
+				t.Errorf("screen clears = %d, want %d", got, tt.wantClears)
 			}
 			if !strings.Contains(stderr.String(), tt.wantStderr) {
 				t.Errorf("stderr %q missing %q", stderr.String(), tt.wantStderr)
@@ -256,6 +265,49 @@ func TestRefusedOnStatusToken(t *testing.T) {
 			}
 			if tt.want == scitt.TokenErrExpired && refusal.Now-refusal.Exp < int64(staleTokenAge.Seconds()) {
 				t.Fatalf("token expired %ds ago, want at least %s", refusal.Now-refusal.Exp, staleTokenAge)
+			}
+		})
+	}
+}
+
+func TestExpectRefusedChecksCategory(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		generic bool
+		want    pop.ErrorType
+		wantErr string
+	}{
+		{name: "matching rejection", want: pop.ErrMissingHeaders},
+		{name: "wrong rejection", want: pop.ErrReplay, wantErr: "MISSING_HEADERS"},
+		{name: "generic 401 after a matching rejection", generic: true, want: pop.ErrMissingHeaders, wantErr: "missing category"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d, client := newTestDemo(t, nil)
+			target := "https://" + d.callee.Host + payPath
+			if tt.generic {
+				if err := d.expectRefused(t.Context(), client, target, nil, tt.want); err != nil {
+					t.Fatal(err)
+				}
+				srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+				}))
+				t.Cleanup(srv.Close)
+				client, target = srv.Client(), srv.URL+payPath
+			}
+			var out bytes.Buffer
+			d.n.w = &out
+			err := d.expectRefused(t.Context(), client, target, nil, tt.want)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || out.Len() != 0 {
+					t.Fatalf("got %v, output %q, want error containing %q and no narration", err, out.String(), tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(out.String(), "401  "+string(tt.want)) {
+				t.Fatalf("got %v, output %q, want 401 %s", err, out.String(), tt.want)
 			}
 		})
 	}

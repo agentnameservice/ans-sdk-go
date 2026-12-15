@@ -1,10 +1,13 @@
 # Verify, then connect
 
-The README demo. Two ANS agents talk over ordinary HTTPS with **no mutual TLS**,
-and each side verifies the other with the artifacts the transparency log already
-issues: a **SCITT receipt** (the agent is in the log) and a **status token** (the
-agent is ACTIVE and these are its certificates). The caller adds a **DPoP proof**
-(it holds the key, for this request).
+Two ANS agents talk over ordinary HTTPS with **no mutual TLS**. Each agent
+presents a **SCITT receipt** for a registration event and a **status token**
+that lists its current status and certificates. The caller adds a **DPoP proof**
+to show it holds the identity key for this request.
+
+The client verifies the log's signature on the registration event and walks
+the receipt's Merkle path. It does not check the resulting root against a
+signed checkpoint, so it cannot confirm inclusion in a published tree.
 
 ![demo](demo.gif)
 
@@ -12,16 +15,20 @@ agent is ACTIVE and these are its certificates). The caller adds a **DPoP proof*
 go run ./examples/verify-then-connect
 ```
 
-Every line under the narration is the SDK's own log output; nothing is staged.
-The demo fails if any scenario does not reach the outcome it narrates, and
+The default run leaves the full transcript in the terminal. Use `--pace 0.45s`
+to advance one slide at a time with a delay between lines.
+
+The dimmed trace comes from the SDK. Before labeling a server-side refusal, the
+demo checks both the HTTP 401 and the category the middleware logged for that request.
+The demo exits with an error if a scenario misses its expected outcome, and
 `go test ./examples/verify-then-connect` runs it end to end.
 
 ## What it shows
 
 | # | Side | Scenario | Result |
 |---|------|----------|--------|
-| ① | client | *Connect and pray.* A TLS handshake succeeds. That proves the certificate chains to a trusted CA and nothing else. | the gap |
-| ② | client | *Verify, then connect.* A preflight `GET /healthz` returns `X-SCITT-Receipt` and `X-ANS-Status-Token`. `ServerVerifier.VerifyWithScitt` checks both signatures against the log key, walks the receipt's inclusion proof, checks status and expiry, and confirms the TLS certificate's fingerprint is in the token's `valid_server_certs`. | verified, tier `FullScitt` |
+| ① | client | *Connect and pray.* The TLS handshake succeeds, but the caller still has no information about the agent's ANS status. | the gap |
+| ② | client | *Verify, then connect.* A preflight `GET /healthz` returns `X-SCITT-Receipt` and `X-ANS-Status-Token`. `ServerVerifier.VerifyWithScitt` verifies both log signatures, walks the Merkle path, checks status and expiry, and matches the TLS certificate fingerprint and requested hostname against the status token. | verified, tier `FullScitt` |
 | ③ | client | *The agent has been revoked.* Its receipt still verifies: the agent was registered. Its status token, signed by the log, says `REVOKED`. | refused: terminal status |
 | ④ | client | *The status token has expired.* The receipt verifies and the token's signature is good, but the token ran out ten minutes ago, past the verifier's clock-skew tolerance. An agent the log has stopped vouching for can only replay its last good token. | refused: token expired |
 | ⑤ | server | The caller `POST`s with a DPoP proof plus its own receipt and status token. `pop.Middleware` verifies possession, liveness, and identity and binds all three to one identity certificate. | 200 |

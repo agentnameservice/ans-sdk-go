@@ -35,6 +35,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agentnameservice/ans-sdk-go/examples/internal/demokit"
@@ -54,7 +55,7 @@ const (
 	// well past the verifier's clock-skew tolerance.
 	staleTokenAge = 10 * time.Minute
 
-	refusedLine = "REFUSED before the first real request. Nothing was sent."
+	refusedLine = "REFUSED before the first real request. Only the preflight was sent."
 
 	payPath    = "/v1/pay"
 	healthPath = "/healthz"
@@ -148,7 +149,9 @@ func (n *narrator) sayf(format string, args ...any) {
 }
 
 func (n *narrator) slide(title string) {
-	fmt.Fprint(n.w, ansiClear)
+	if n.pace > 0 {
+		fmt.Fprint(n.w, ansiClear)
+	}
 	n.sayf("%s%s%s", ansiBold, title, ansiReset)
 	n.sayf("")
 }
@@ -167,10 +170,11 @@ func (n *narrator) hold()         { time.Sleep(holdFactor * n.pace) }
 // messages and attributes are the SDK's, untouched; only the layout is the
 // demo's, so the real verification steps fit a README-width terminal.
 type traceHandler struct {
-	w       io.Writer
-	pace    time.Duration
-	attrs   []slog.Attr
-	longHex *regexp.Regexp
+	w         io.Writer
+	pace      time.Duration
+	attrs     []slog.Attr
+	longHex   *regexp.Regexp
+	rejection *atomic.Pointer[pop.ErrorType]
 }
 
 func newTraceHandler(w io.Writer, pace time.Duration) *traceHandler {
@@ -190,11 +194,15 @@ func (h *traceHandler) WithGroup(string) slog.Handler { return h }
 
 func (h *traceHandler) Handle(_ context.Context, r slog.Record) error {
 	component := ""
+	var category pop.ErrorType
 	fields := make([]string, 0, r.NumAttrs()+len(h.attrs))
 	add := func(a slog.Attr) bool {
 		if a.Key == "component" {
 			component = a.Value.String()
 			return true
+		}
+		if a.Key == "category" {
+			category = pop.ErrorType(a.Value.String())
 		}
 		fields = append(fields, a.Key+"="+h.format(a.Value.String()))
 		return true
@@ -203,6 +211,9 @@ func (h *traceHandler) Handle(_ context.Context, r slog.Record) error {
 		add(a)
 	}
 	r.Attrs(add)
+	if component == "pop" && category != "" && h.rejection != nil {
+		h.rejection.Store(&category)
+	}
 
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%s%s%-8s%s", strings.Repeat(" ", traceIndent), ansiDim, component, r.Message)
@@ -251,14 +262,15 @@ func wrap(s string, width int) []string {
 
 // demo holds the provisioned world: the log and the four registered agents.
 type demo struct {
-	n        *narrator
-	log      *demokit.Log
-	callee   *demokit.Agent
-	caller   *demokit.Agent
-	revoked  *demokit.Agent
-	stale    *demokit.Agent
-	verifier *verify.ServerVerifier
-	trace    *slog.Logger
+	n         *narrator
+	log       *demokit.Log
+	callee    *demokit.Agent
+	caller    *demokit.Agent
+	revoked   *demokit.Agent
+	stale     *demokit.Agent
+	verifier  *verify.ServerVerifier
+	trace     *slog.Logger
+	rejection atomic.Pointer[pop.ErrorType]
 }
 
 func run(ctx context.Context, out io.Writer, pace time.Duration) error {
@@ -315,24 +327,26 @@ func provision(w io.Writer, pace time.Duration) (*demo, error) {
 	if err != nil {
 		return nil, err
 	}
-	trace := slog.New(newTraceHandler(w, pace/tracePaceDivisor))
-	return &demo{
+	d := &demo{
 		n:       &narrator{w: w, pace: pace},
 		log:     log,
 		callee:  callee,
 		caller:  caller,
 		revoked: revoked,
 		stale:   stale,
-		// The mock resolver has no records, so a response without SCITT headers
-		// would fall back to "not an ANS agent" instead of a live DNS query.
-		verifier: verify.NewServerVerifier(
-			verify.WithScittKeyLookup(log.KeyLookup()),
-			verify.WithDNSResolver(verify.NewMockDNSResolver()),
-			verify.WithTlogClient(verify.NewMockTransparencyLogClient()),
-			verify.WithLogger(trace.With("component", "verify")),
-		),
-		trace: trace,
-	}, nil
+	}
+	handler := newTraceHandler(w, pace/tracePaceDivisor)
+	handler.rejection = &d.rejection
+	d.trace = slog.New(handler)
+	// The mock resolver has no records, so a response without SCITT headers
+	// would fall back to "not an ANS agent" instead of a live DNS query.
+	d.verifier = verify.NewServerVerifier(
+		verify.WithScittKeyLookup(log.KeyLookup()),
+		verify.WithDNSResolver(verify.NewMockDNSResolver()),
+		verify.WithTlogClient(verify.NewMockTransparencyLogClient()),
+		verify.WithLogger(d.trace.With("component", "verify")),
+	)
+	return d, nil
 }
 
 func (d *demo) setupSlide() {
@@ -399,9 +413,9 @@ func (d *demo) verifiedCalleeSlides(ctx context.Context, client *http.Client) er
 	if !outcome.IsSuccess() {
 		return fmt.Errorf("verify %s: %w", host, cmp.Or(outcome.ToError(), errUnexpectedOutcome))
 	}
-	n.ok("receipt: signed by the log key, leaf is in the tree (inclusion proof walked)")
+	n.ok("receipt: log signature verified and Merkle path walked")
 	n.ok("status token: signed by the log key, not expired, status ACTIVE")
-	n.ok("server certificate " + shortFingerprint(cert) + " is in the token's valid_server_certs")
+	n.ok("server certificate " + shortFingerprint(cert) + " and hostname " + host + " match the status token")
 	n.step(fmt.Sprintf("VERIFIED (tier %s). Now connect: POST %s", outcome.Tier, payPath))
 	n.hold()
 	return nil
@@ -543,7 +557,7 @@ func (d *demo) replaySlide(ctx context.Context, client *http.Client, target stri
 	n := d.n
 	n.slide("⑥ Server side — a captured proof is replayed")
 	n.step("the same request again: same DPoP proof, same jti")
-	if err := d.expectRefused(ctx, client, target, signed, "REPLAY"); err != nil {
+	if err := d.expectRefused(ctx, client, target, signed, pop.ErrReplay); err != nil {
 		return err
 	}
 	n.hold()
@@ -571,7 +585,7 @@ func (d *demo) forgerySlide(ctx context.Context, client *http.Client, target str
 		return err
 	}
 	n.step("POST " + target + "   with the attacker's proof")
-	if err := d.expectRefused(ctx, client, target, forged, "BINDING_FAILED"); err != nil {
+	if err := d.expectRefused(ctx, client, target, forged, pop.ErrBindingFailed); err != nil {
 		return err
 	}
 	n.hold()
@@ -591,30 +605,40 @@ func (d *demo) revokedCallerSlide(ctx context.Context, client *http.Client, targ
 		return err
 	}
 	n.step("POST " + target + "   as " + revokedName)
-	if err := d.expectRefused(ctx, client, target, hdrs, "STATUS_INVALID"); err != nil {
+	if err := d.expectRefused(ctx, client, target, hdrs, pop.ErrStatusInvalid); err != nil {
 		return err
 	}
 	n.hold()
 	return nil
 }
 
-func (d *demo) expectRefused(ctx context.Context, client *http.Client, target string, h http.Header, category string) error {
+func (d *demo) expectRefused(ctx context.Context, client *http.Client, target string, h http.Header, want pop.ErrorType) error {
+	// The demo sends one request at a time. Middleware logs the reason before writing the 401.
+	d.rejection.Store(nil)
 	status, _, err := send(ctx, client, target, h)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusUnauthorized {
-		return fmt.Errorf("%s: got %d, want 401", category, status)
+		return fmt.Errorf("%s: got %d, want 401", want, status)
 	}
-	d.n.bad(fmt.Sprintf("%d  %s", status, category))
+	got := d.rejection.Load()
+	if got == nil {
+		return fmt.Errorf("401: missing category, want %s", want)
+	}
+	if *got != want {
+		return fmt.Errorf("401: got category %s, want %s", *got, want)
+	}
+	d.n.bad(fmt.Sprintf("%d  %s", status, *got))
 	return nil
 }
 
 func (d *demo) closingSlide() {
 	n := d.n
 	n.slide("Verify, then connect.")
-	n.sayf("  %sclient → server%s   preflight; receipt + status token checked against the log key and bound", ansiBold, ansiReset)
-	n.sayf("                    to the TLS certificate. Revoked or expired: refused before the first request.")
+	n.sayf("  %sclient → server%s   The caller verifies the log's signatures on the receipt and status token.", ansiBold, ansiReset)
+	n.sayf("                    TLS certificate fingerprint and requested hostname match the status token.")
+	n.sayf("                    Revoked or expired? The caller stops after preflight.")
 	n.sayf("  %sserver → client%s   DPoP proof + receipt + status token on every request, bound to one", ansiBold, ansiReset)
 	n.sayf("                    identity certificate. Replay, forgery and revocation refused. No mTLS.")
 	n.sayf("")

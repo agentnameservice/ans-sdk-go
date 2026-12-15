@@ -7,12 +7,13 @@ A command-line tool and Go SDK for the Agent Name Service (ANS) Registry Authori
 
 ## Verify, then connect
 
-Two agents over ordinary HTTPS, no mutual TLS. Before the first real request, the caller checks the
-callee's SCITT receipt and status token against the transparency-log key and binds them to the TLS
-certificate it just shook hands with. A callee whose status token says REVOKED, or whose status token
-has expired, is refused before anything is sent. The callee authenticates every request with a DPoP
-proof plus the same two artifacts, and refuses a replayed proof, a forged identity certificate, and a
-revoked caller.
+Two agents communicate over ordinary HTTPS without mutual TLS. A preflight request returns the
+callee's SCITT receipt and status token. The caller verifies the log's signatures on both, then
+checks the server's TLS certificate fingerprint and the requested hostname against the status token.
+If the token has expired or says REVOKED, the caller stops before sending the payment request.
+
+The callee authenticates each payment request using the caller's DPoP proof, receipt, and status
+token. It rejects a replayed proof, a forged identity certificate, and a revoked caller.
 
 ![verify-then-connect demo](examples/verify-then-connect/demo.gif)
 
