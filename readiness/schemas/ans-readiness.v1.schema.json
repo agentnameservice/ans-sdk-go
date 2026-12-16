@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/agentnameservice/ans-connectors/schemas/ans-readiness.v1.schema.json",
+  "title": "ANS Connector Readiness Recipe (v1)",
+  "description": "Strict metadata contract for reproducible ANS connector recipes. Semantic verification and readiness scoring remain in ans-sdk-go.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project",
+    "source",
+    "ans",
+    "identity",
+    "endpoint",
+    "tests"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "ans-readiness.v1",
+      "description": "Recipe schema version literal (not the ANS protocol version)."
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "homepage": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512
+        },
+        "docs_url": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512
+        },
+        "maintainer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "ref"],
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 512,
+          "description": "Public HTTPS source repository URL."
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 64,
+          "description": "Immutable 40-character lowercase Git commit SHA for submitted recipes, or UNRESOLVED in starter templates."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Optional case-preserving relative subdirectory path within the source repository."
+        }
+      }
+    },
+    "ans": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["api_profile", "install"],
+      "properties": {
+        "api_profile": {
+          "type": "string",
+          "enum": ["v1", "v2"],
+          "description": "Explicit ANS API lane/profile."
+        },
+        "base_url": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "description": "Optional explicit ANS RA base HTTPS origin."
+        },
+        "transparency_url": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "description": "Optional explicit ANS transparency log HTTPS origin."
+        },
+        "install": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "version"],
+          "properties": {
+            "method": {
+              "type": "string",
+              "enum": ["sdk", "cli"],
+              "description": "Pinned SDK package or pinned ans-cli release path."
+            },
+            "package": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200,
+              "description": "Pinned SDK package or module identifier (required when method is sdk)."
+            },
+            "binary": {
+              "type": "string",
+              "enum": ["ans-cli"],
+              "description": "Pinned official CLI binary name (required when method is cli)."
+            },
+            "version": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 64,
+              "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
+              "description": "Pinned exact semver version (no floating tags)."
+            },
+            "docs_url": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 512,
+              "description": "Installation documentation or release URL."
+            }
+          }
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "version"],
+      "properties": {
+        "host": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 253,
+          "description": "Declared lowercase agent FQDN."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
+          "description": "Declared agent version (vMAJOR.MINOR.PATCH)."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Optional operator-provided live agent ID; omitted for pre-registration readiness."
+        }
+      }
+    },
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "protocol", "transports"],
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "description": "HTTPS endpoint URL for the connector service."
+        },
+        "protocol": {
+          "type": "string",
+          "enum": ["MCP"],
+          "description": "Supported connector protocol (v1 supports MCP)."
+        },
+        "transports": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["STREAMABLE-HTTP"]
+          }
+        },
+        "metadata_url": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 512,
+          "description": "Optional HTTPS descriptor/metadata URL."
+        },
+        "functions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "name"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "read_only": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["setup", "verify", "connect"],
+      "properties": {
+        "setup": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+          "description": "Named, allowlisted setup fixture/runner identifier (never shell code)."
+        },
+        "verify": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+          "description": "Named, allowlisted verification step identifier (never shell code)."
+        },
+        "connect": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+          "description": "Named, allowlisted connection/invocation step identifier (never shell code)."
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "network": {
+          "type": "string",
+          "enum": ["offline", "local-fixture", "ote-readonly"]
+        },
+        "allowlist": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 253
+          }
+        },
+        "secrets_env": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "description": "Environment variable names only; never secret values."
+          }
+        },
+        "scope": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "recipe_tested",
+              "live_identity_verified",
+              "client_tested"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

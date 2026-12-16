@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+
+	"github.com/agentnameservice/ans-sdk-go/readiness"
 )
 
 // Build-time variables, populated by GoReleaser ldflags on tagged releases.
@@ -29,6 +32,10 @@ func Run() error {
 func Execute() {
 	if err := Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		var exitErr *readiness.ExitError
+		if errors.As(err, &exitErr) {
+			os.Exit(exitErr.Code)
+		}
 		os.Exit(1)
 	}
 }
@@ -71,6 +78,7 @@ Use this tool to register agents, verify domain ownership, and search for regist
 		buildGenerateCSRCmd(),
 		buildGetIdentityCertsCmd(),
 		buildGetServerCertsCmd(),
+		buildReadinessCmd(),
 		buildRegisterCmd(),
 		buildResolveCmd(),
 		buildRevokeCmd(),
