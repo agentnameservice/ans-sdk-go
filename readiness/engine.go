@@ -44,6 +44,7 @@ const (
 	installMethodCLI    = "cli"
 	protocolMCP         = "MCP"
 	transportStreamHTTP = "STREAMABLE-HTTP"
+	fieldEndpointURL    = "endpoint.url"
 )
 
 // CheckOptions configures a readiness evaluation run.
@@ -454,7 +455,7 @@ func checkEndpointURL(rec *Recipe, allowReserved bool, ts string) CheckResult {
 	res := newCheck("END-001", categoryEndpoint, ApplicabilityMandatory, SeverityCritical, checkWeightStandard, true, ts)
 	if err := validatePublicHTTPSURL(rec.Endpoint.URL, true, allowReserved); err != nil {
 		res.Status = StatusFail
-		res.SourceLocation = "endpoint.url"
+		res.SourceLocation = fieldEndpointURL
 		res.Message = err.Error()
 		res.Remediation = "use an HTTPS endpoint URL with a valid public FQDN (or pass --allow-fixture-origins for local-fixture recipes)"
 		return res
@@ -609,14 +610,14 @@ func checkIdentityConsistency(rec *Recipe, allowReserved bool, ts string) CheckR
 	u, err := url.Parse(rec.Endpoint.URL)
 	if err != nil {
 		res.Status = StatusFail
-		res.SourceLocation = "endpoint.url"
+		res.SourceLocation = fieldEndpointURL
 		res.Message = fmt.Sprintf("invalid endpoint.url: %v", err)
 		res.Remediation = "provide a valid HTTPS endpoint.url matching identity.host"
 		return res
 	}
 	if !strings.EqualFold(u.Hostname(), rec.Identity.Host) {
 		res.Status = StatusFail
-		res.SourceLocation = "endpoint.url"
+		res.SourceLocation = fieldEndpointURL
 		res.Message = fmt.Sprintf("endpoint host %q does not match identity.host %q", u.Hostname(), rec.Identity.Host)
 		res.Remediation = "align endpoint.url host with identity.host"
 		return res
