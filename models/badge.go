@@ -1,8 +1,11 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"time"
 )
@@ -66,12 +69,29 @@ type Badge struct {
 	SchemaVersion string       `json:"schemaVersion,omitempty"`
 	Signature     *string      `json:"signature,omitempty"`
 	MerkleProof   *MerkleProof `json:"merkleProof,omitempty"`
+
+	wire []byte
 }
 
-// MarshalJSON encodes the badge with its attestations in the schema V2 layout,
-// the only layout Attestations can express, and stamps schemaVersion to match
-// so the output decodes again through UnmarshalJSON.
+// MarshalJSON preserves the original JSON of an unchanged decoded badge.
+// It rejects edits to a decoded badge that carried a signature or Merkle proof.
+// New badges and edited unsigned badges use the V2 layout.
 func (b Badge) MarshalJSON() ([]byte, error) {
+	if b.wire != nil {
+		// Normalization loses signed fields. Decode a separate copy to detect
+		// edits even in nested maps and slices, without retaining two models.
+		var original Badge
+		if err := original.UnmarshalJSON(b.wire); err != nil {
+			return nil, err
+		}
+		if reflect.DeepEqual(b, original) {
+			return original.wire, nil
+		}
+		if original.Signature != nil || original.Payload.Producer.Signature != "" || original.MerkleProof != nil {
+			return nil, errors.New("cannot marshal a modified signed badge")
+		}
+	}
+
 	type plain Badge
 	out := plain(b)
 	out.SchemaVersion = string(SchemaVersionV2)
@@ -205,8 +225,7 @@ type AgentInfo struct {
 // validServerCerts rotation arrays and a name→value map of DNS records. Schema
 // V2 carries identityCerts/serverCerts arrays and an array of typed DNS records.
 // Badge.UnmarshalJSON folds either layout into this one shape, so consumers
-// never branch on the schema version. Badge.MarshalJSON always emits the V2
-// layout.
+// never branch on the schema version.
 type Attestations struct {
 	DomainValidation      string                 `json:"domainValidation,omitempty"`
 	IdentityCerts         []AttestedCert         `json:"identityCerts,omitempty"`
@@ -223,10 +242,10 @@ type AttestedCert struct {
 	NotAfter    *time.Time `json:"notAfter,omitempty"`
 }
 
-// ValidAt reports whether the certificate is not known to have expired at now.
+// ValidAt includes the NotAfter instant in the certificate validity period.
 // A missing NotAfter counts as valid: the log did not attest an expiry.
 func (c AttestedCert) ValidAt(now time.Time) bool {
-	return c.NotAfter == nil || now.Before(*c.NotAfter)
+	return c.NotAfter == nil || !now.After(*c.NotAfter)
 }
 
 // DNSRecordAttestation is one DNS record the RA attests it provisioned for the
@@ -279,7 +298,7 @@ func (w attestationsV1Wire) toAttestations() Attestations {
 }
 
 func certsV1(plural []CertificateV1Extended, single *CertificateV1) []AttestedCert {
-	if len(plural) > 0 {
+	if plural != nil {
 		out := make([]AttestedCert, len(plural))
 		for i, c := range plural {
 			out[i] = AttestedCert{Fingerprint: c.Fingerprint, Type: string(c.Type), NotAfter: c.NotAfter}
@@ -327,6 +346,7 @@ func (b *Badge) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
+	b.wire = bytes.Clone(data)
 	b.Status = raw.Status
 	b.SchemaVersion = raw.SchemaVersion
 	b.Signature = raw.Signature
@@ -340,8 +360,8 @@ func (b *Badge) UnmarshalJSON(data []byte) error {
 }
 
 func decodeAttestations(sv SchemaVersion, raw json.RawMessage) (Attestations, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return Attestations{}, nil
+	if len(raw) == 0 {
+		raw = json.RawMessage("null")
 	}
 	switch sv {
 	case SchemaVersionV1, SchemaVersionUnknown:

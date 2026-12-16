@@ -195,6 +195,29 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
+func TestBadgeVersionWithoutAttestations(t *testing.T) {
+	for _, tt := range []struct {
+		version string
+		wantErr bool
+	}{
+		{"V0", true},
+		{"V1", false},
+		{"V2", false},
+		{"V3", true},
+	} {
+		for _, event := range []string{`{}`, `{"attestations":null}`, `{"attestations":{}}`} {
+			t.Run(tt.version+"/"+event, func(t *testing.T) {
+				raw := `{"schemaVersion":"` + tt.version + `","payload":{"producer":{"event":` + event + `}}}`
+				var b Badge
+				err := json.Unmarshal([]byte(raw), &b)
+				if (err != nil) != tt.wantErr || (err != nil && !strings.Contains(err.Error(), tt.version)) {
+					t.Fatalf("unmarshal error = %v, want version error = %v", err, tt.wantErr)
+				}
+			})
+		}
+	}
+}
+
 func TestBadgeUnmarshalRejects(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -241,37 +264,115 @@ func TestBadgeUnmarshalRejects(t *testing.T) {
 	}
 }
 
-// TestBadgeMarshalEmitsV2 proves any badge, whatever schema it was decoded
-// from, re-encodes in the V2 layout with schemaVersion stamped to match, and
-// decodes again without loss.
-func TestBadgeMarshalEmitsV2(t *testing.T) {
-	for _, fixture := range []string{"testdata/badge-v1.json", "testdata/badge-v1-rotation.json", "testdata/badge-v2.json"} {
+func TestBadgeMarshalPreservesWireContent(t *testing.T) {
+	for _, fixture := range []string{"badge-v1.json", "badge-v1-rotation.json", "badge-v2.json"} {
 		t.Run(fixture, func(t *testing.T) {
-			in := loadBadgeFixture(t, fixture)
-			data, err := json.Marshal(in)
+			data, err := os.ReadFile("testdata/" + fixture)
 			if err != nil {
-				t.Fatalf("marshal: %v", err)
+				t.Fatal(err)
 			}
-			for _, want := range []string{`"schemaVersion":"V2"`, `"serverCerts":[`, `"identityCerts":[`, `"dnsRecordsProvisioned":[`} {
-				if !bytes.Contains(data, []byte(want)) {
-					t.Errorf("marshaled badge missing %s: %s", want, data)
+			checkBadgeRoundTrip(t, data)
+		})
+	}
+	for _, tt := range []struct {
+		name string
+		raw  string
+	}{
+		{"legacy version omitted", `{"status":"ACTIVE","payload":{"producer":{"signature":"producer","event":{
+			"attestations":{"serverCert":{"fingerprint":"fp","type":"t"}}
+		}}}}`},
+		{"V2 unmodeled fields and timestamp spelling", `{"schemaVersion":"V2","signature":"log","payload":{"producer":{"signature":"producer","event":{
+			"eventType":"AGENT_REVOKED","timestamp":"2026-05-01T00:00:00.000+00:00","revocationReasonCode":"OTHER"
+		}}}}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			checkBadgeRoundTrip(t, []byte(tt.raw))
+		})
+	}
+}
+
+func checkBadgeRoundTrip(t *testing.T, data []byte) {
+	t.Helper()
+	var want bytes.Buffer
+	if err := json.Compact(&want, data); err != nil {
+		t.Fatal(err)
+	}
+	var b Badge
+	if err := json.Unmarshal(data, &b); err != nil {
+		t.Fatal(err)
+	}
+	clear(data)
+	first, err := b.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(first)
+	got, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want.Bytes()) {
+		t.Errorf("badge changed during round trip: got %s, want %s", got, want.Bytes())
+	}
+}
+
+func TestBadgeMarshalRejectsModifiedSignedBadge(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		fixture string
+		edit    func(*Badge)
+	}{
+		{"schema", "badge-v1.json", func(b *Badge) { b.SchemaVersion = "V2" }},
+		{"certificate", "badge-v1-rotation.json", func(b *Badge) {
+			b.Payload.Producer.Event.Attestations.ServerCerts[0].Fingerprint = "edited"
+		}},
+		{"metadata", "badge-v2.json", func(b *Badge) {
+			b.Payload.Producer.Event.Attestations.MetadataHashes["agent.json"] = "edited"
+		}},
+		{"proof", "badge-v1-rotation.json", func(b *Badge) { b.MerkleProof.Path[0] = "edited" }},
+		{"signatures removed", "badge-v1-rotation.json", func(b *Badge) {
+			b.Signature = nil
+			b.Payload.Producer.Signature = ""
+			b.MerkleProof = nil
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			b := loadBadgeFixture(t, "testdata/"+tt.fixture)
+			tt.edit(b)
+			if _, err := json.Marshal(b); err == nil || !strings.Contains(err.Error(), "modified") {
+				t.Fatalf("marshal modified badge error = %v", err)
+			}
+		})
+	}
+}
+
+func TestBadgeMarshalEmitsV2(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		raw  string
+	}{
+		{"constructed", ""},
+		{"edited unsigned after signed decode", `{"schemaVersion":"V1","payload":{"producer":{"event":{}}}}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var b Badge
+			if tt.raw != "" {
+				b = *loadBadgeFixture(t, "testdata/badge-v1-rotation.json")
+				if err := json.Unmarshal([]byte(tt.raw), &b); err != nil {
+					t.Fatal(err)
 				}
 			}
-			for _, reject := range []string{`"validServerCerts"`, `"serverCert":{`, `"identityCert":{`} {
-				if bytes.Contains(data, []byte(reject)) {
-					t.Errorf("marshaled badge must not contain %s: %s", reject, data)
-				}
+			b.Payload.Producer.Event.Attestations.ServerCerts = []AttestedCert{{Fingerprint: "new"}}
+			data, err := json.Marshal(b)
+			if err != nil {
+				t.Fatal(err)
 			}
 			var out Badge
 			if err := json.Unmarshal(data, &out); err != nil {
-				t.Fatalf("unmarshal round trip: %v; json=%s", err, data)
+				t.Fatal(err)
 			}
-			inAtt, outAtt := in.Payload.Producer.Event.Attestations, out.Payload.Producer.Event.Attestations
-			assertCerts(t, "ServerCerts", outAtt.ServerCerts, inAtt.ServerCerts)
-			assertCerts(t, "IdentityCerts", outAtt.IdentityCerts, inAtt.IdentityCerts)
-			assertDNSRecords(t, outAtt.DNSRecordsProvisioned, inAtt.DNSRecordsProvisioned)
-			if out.Status != in.Status || out.Payload.LogID != in.Payload.LogID || out.AgentHost() != in.AgentHost() {
-				t.Errorf("envelope fields changed across round trip: %s", data)
+			if out.SchemaVersion != "V2" || out.ServerCertFingerprint() != "new" || out.Signature != nil || out.MerkleProof != nil {
+				t.Fatalf("unexpected V2 encoding: %s", data)
 			}
 		})
 	}
@@ -317,9 +418,9 @@ func TestAttestedCertValidAt(t *testing.T) {
 		want     bool
 	}{
 		{name: "no notAfter is valid", notAfter: nil, want: true},
-		{name: "future notAfter is valid", notAfter: ptrTime(now.Add(time.Hour)), want: true},
-		{name: "past notAfter is invalid", notAfter: ptrTime(now.Add(-time.Second)), want: false},
-		{name: "notAfter equal to now is invalid", notAfter: ptrTime(now), want: false},
+		{name: "future notAfter is valid", notAfter: ptrTime(now.Add(time.Nanosecond)), want: true},
+		{name: "past notAfter is invalid", notAfter: ptrTime(now.Add(-time.Nanosecond)), want: false},
+		{name: "notAfter equal to now is valid", notAfter: ptrTime(now), want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -202,6 +202,44 @@ func TestServerVerifier_V1RotationBadgeFromWire(t *testing.T) {
 	}
 }
 
+func TestV1RotationArrayPresenceFromWire(t *testing.T) {
+	host := "agent.example.com"
+	fqdn, err := models.NewFqdn(host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name       string
+		arrays     string
+		wantServer OutcomeType
+		wantClient OutcomeType
+	}{
+		{"omitted", "", OutcomeVerified, OutcomeVerified},
+		{"empty server", `,"validServerCerts":[]`, OutcomeFingerprintMismatch, OutcomeVerified},
+		{"empty identity", `,"validIdentityCerts":[]`, OutcomeVerified, OutcomeFingerprintMismatch},
+		{"both empty", `,"validServerCerts":[],"validIdentityCerts":[]`, OutcomeFingerprintMismatch, OutcomeFingerprintMismatch},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			raw := `{"status":"ACTIVE","schemaVersion":"V1","payload":{"producer":{"event":{
+				"ansId":"a","ansName":"ans://v1.0.0.` + host + `","agent":{"host":"` + host + `","version":"v1.0.0"},
+				"attestations":{
+					"serverCert":{"fingerprint":"` + fpA + `","type":"X509-DV-SERVER"},
+					"identityCert":{"fingerprint":"` + fpB + `","type":"X509-OV-CLIENT"}` + tt.arrays + `
+				}
+			}}}}`
+			badge := fetchBadgeFromWire(t, raw)
+			server := newBadgeVerifierForHost(t, host, badge, true).(*ServerVerifier)
+			client := newBadgeVerifierForHost(t, host, badge, false).(*ClientVerifier)
+			if got := server.Verify(t.Context(), fqdn, createTestCertIdentity(host, fpA)); got.Type != tt.wantServer {
+				t.Errorf("server outcome = %v, want %v", got.Type, tt.wantServer)
+			}
+			if got := client.Verify(t.Context(), createMTLSCertIdentity(host, "v1.0.0", fpB)); got.Type != tt.wantClient {
+				t.Errorf("client outcome = %v, want %v", got.Type, tt.wantClient)
+			}
+		})
+	}
+}
+
 // fetchBadgeFromWire serves raw as a badge over HTTP and decodes it through the
 // production client, so tests run against the wire layout rather than a
 // hand-built struct.
