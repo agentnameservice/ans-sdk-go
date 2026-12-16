@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/agentnameservice/ans-sdk-go/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **models:** support Transparency Log schema V2 badges and events ([#43](https://github.com/agentnameservice/ans-sdk-go/issues/43))
+
+### Features
+
+* **models:** support Transparency Log schema V2 badges and events ([#43](https://github.com/agentnameservice/ans-sdk-go/issues/43)) ([3c14124](https://github.com/agentnameservice/ans-sdk-go/commit/3c14124f11d74cfab85c441ef33fd6422b8ab1ce))
+
+
+### Documentation
+
+* **examples:** add verify-then-connect demo and README recording ([#110](https://github.com/agentnameservice/ans-sdk-go/issues/110)) ([c91f243](https://github.com/agentnameservice/ans-sdk-go/commit/c91f2433d897f37aa47ed26dc9353de5b1710728))
+
+
+### Miscellaneous
+
+* adopt ANS governance and contribution licensing ([#98](https://github.com/agentnameservice/ans-sdk-go/issues/98)) ([a36e019](https://github.com/agentnameservice/ans-sdk-go/commit/a36e0195b2dce5ece80c1c992bc72b686409fa5d))
+* **deps:** bump actions/setup-go ([#109](https://github.com/agentnameservice/ans-sdk-go/issues/109)) ([8025b79](https://github.com/agentnameservice/ans-sdk-go/commit/8025b79812ecc9423291e804fa69595aa887862a))
+
 ## [0.2.0](https://github.com/agentnameservice/ans-sdk-go/compare/v0.1.20...v0.2.0) (2026-11-05)
 
 
