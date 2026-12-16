@@ -1,0 +1,69 @@
+{
+  "status": "ACTIVE",
+  "schemaVersion": "V1",
+  "signature": "sig-outer",
+  "merkleProof": {
+    "leafHash": "SHA256:3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+    "rootHash": "SHA256:5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+    "rootSignature": "root-sig",
+    "treeSize": 1024,
+    "treeVersion": 1024,
+    "leafIndex": 512,
+    "path": ["SHA256:7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a"]
+  },
+  "payload": {
+    "logId": "log-789",
+    "producer": {
+      "keyId": "key-1",
+      "signature": "sig-1",
+      "event": {
+        "ansId": "ans-003",
+        "ansName": "ans://v1.0.0.agent.example.com",
+        "eventType": "AGENT_RENEWED",
+        "agent": {"host": "agent.example.com", "name": "Example", "version": "v1.0.0"},
+        "attestations": {
+          "domainValidation": "ACME-DNS-01",
+          "identityCert": {
+            "fingerprint": "SHA256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "type": "X509-OV-CLIENT"
+          },
+          "serverCert": {
+            "fingerprint": "SHA256:1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b",
+            "type": "X509-DV-SERVER"
+          },
+          "validIdentityCerts": [
+            {
+              "fingerprint": "SHA256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "type": "X509-OV-CLIENT",
+              "notAfter": "2027-05-01T00:00:00Z"
+            }
+          ],
+          "validServerCerts": [
+            {
+              "fingerprint": "SHA256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+              "type": "X509-DV-SERVER",
+              "notAfter": "2026-06-01T00:00:00Z"
+            },
+            {
+              "fingerprint": "SHA256:1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b",
+              "type": "X509-DV-SERVER",
+              "notAfter": "2027-05-01T00:00:00Z"
+            }
+          ],
+          "dnsRecordsProvisioned": {
+            "_ans.agent.example.com": "v=ans1; version=v1.0.0; p=a2a; mode=direct; url=https://agent.example.com/a2a",
+            "_ans-badge.agent.example.com": "v=ans-badge1; version=v1.0.0; url=https://transparency.example.com/v1/agents/ans-003",
+            "_443._tcp.agent.example.com": "3 1 1 1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b1a2b3c4d5e6f7a8b"
+          },
+          "metadataHashes": {
+            "A2A": "SHA256:9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f"
+          }
+        },
+        "expiresAt": "2027-05-01T00:00:00Z",
+        "issuedAt":  "2026-04-01T00:00:00Z",
+        "raId":      "ra-1",
+        "timestamp": "2026-04-01T00:00:00Z"
+      }
+    }
+  }
+}
