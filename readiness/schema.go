@@ -9,8 +9,11 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+
+	"github.com/google/jsonschema-go/jsonschema"
 )
 
 const (
@@ -73,4 +76,25 @@ func SchemaDigest(version string) (string, error) {
 		return "", err
 	}
 	return SchemaDigestV1, nil
+}
+
+// ValidateSchema validates a parsed JSON/YAML manifest map against the pinned
+// embedded ans-readiness.v1 JSON Schema (Draft 2020-12).
+func ValidateSchema(rawMap map[string]any) error {
+	data, err := SchemaBytes(SchemaVersionV1)
+	if err != nil {
+		return err
+	}
+	var s jsonschema.Schema
+	if err := json.Unmarshal(data, &s); err != nil {
+		return fmt.Errorf("unmarshal embedded schema: %w", err)
+	}
+	resolved, err := s.Resolve(nil)
+	if err != nil {
+		return fmt.Errorf("resolve embedded schema: %w", err)
+	}
+	if err := resolved.Validate(rawMap); err != nil {
+		return fmt.Errorf("schema validation failed: %w", err)
+	}
+	return nil
 }

@@ -244,12 +244,15 @@ type PolicySummary struct {
 }
 
 // EvidenceScope keeps recipe validation, client connection, and live identity
-// evidence explicitly separated.
+// evidence explicitly separated, and distinguishes declared vs. exercised
+// network scope.
 type EvidenceScope struct {
 	RecipeTested         bool     `json:"recipe_tested"`
 	ClientTested         bool     `json:"client_tested"`
 	LiveIdentityVerified bool     `json:"live_identity_verified"`
 	LiveEvidenceStale    bool     `json:"live_evidence_stale"`
+	DeclaredNetwork      string   `json:"declared_network,omitempty"`
+	ExercisedNetwork     string   `json:"exercised_network"`
 	NetworkMode          string   `json:"network_mode"`
 	Notes                []string `json:"notes,omitempty"`
 }

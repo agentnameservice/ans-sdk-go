@@ -120,8 +120,9 @@ func Evaluate(ctx context.Context, opts CheckOptions) (*Artifact, error) {
 		}}
 		art.Policy = computePolicy(art.Checks, normalized.MinScore, normalized.FailOnSeverity)
 		art.EvidenceScope = EvidenceScope{
-			NetworkMode: networkOffline,
-			Notes:       []string{"Recipe failed strict parsing before semantic checks could run."},
+			ExercisedNetwork: networkOffline,
+			NetworkMode:      networkOffline,
+			Notes:            []string{"Recipe failed strict parsing before semantic checks could run."},
 		}
 		return art, nil //nolint:nilerr // parse failure is reported as structured RCP-001 finding in artifact
 	}
@@ -136,7 +137,7 @@ func Evaluate(ctx context.Context, opts CheckOptions) (*Artifact, error) {
 
 	art.Checks = runAllChecks(ctx, rec, rawMap, allowReserved, normalized.Online, nowStr)
 	art.Policy = computePolicy(art.Checks, normalized.MinScore, normalized.FailOnSeverity)
-	art.EvidenceScope = buildEvidenceScope(rec, art.Checks, normalized.Online)
+	art.EvidenceScope = buildEvidenceScope(rec, art.Checks, allowReserved, normalized.Online)
 	return art, nil
 }
 
@@ -204,7 +205,7 @@ func runAllChecks(
 ) []CheckResult {
 	checks := make([]CheckResult, 0, totalReadinessChecks)
 	checks = append(checks,
-		checkSchemaAndProject(rec, ts),
+		checkSchemaAndProject(rec, rawMap, allowReserved, ts),
 		checkSourceProvenance(rec, ts),
 		checkInstallPins(rec, ts),
 		checkSecretHygiene(rec, rawMap, ts),
@@ -239,13 +240,20 @@ func newCheck(
 	}
 }
 
-func checkSchemaAndProject(rec *Recipe, ts string) CheckResult {
+func checkSchemaAndProject(rec *Recipe, rawMap map[string]any, allowReserved bool, ts string) CheckResult {
 	res := newCheck("RCP-001", categoryRecipe, ApplicabilityMandatory, SeverityCritical, checkWeightStandard, true, ts)
 	if rec.SchemaVersion != SchemaVersionV1 {
 		res.Status = StatusFail
 		res.SourceLocation = "schema_version"
 		res.Message = fmt.Sprintf("unsupported schema_version %q", rec.SchemaVersion)
 		res.Remediation = fmt.Sprintf("set schema_version to %q", SchemaVersionV1)
+		return res
+	}
+	if err := ValidateSchema(rawMap); err != nil {
+		res.Status = StatusFail
+		res.SourceLocation = "$"
+		res.Message = err.Error()
+		res.Remediation = "align recipe fields with the pinned ans-readiness.v1 JSON Schema"
 		return res
 	}
 	if len(rec.Project.Name) < minProjectNameLen || len(rec.Project.Name) > maxProjectNameLen {
@@ -262,10 +270,45 @@ func checkSchemaAndProject(rec *Recipe, ts string) CheckResult {
 		res.Remediation = "set ans.api_profile to 'v1' or 'v2'"
 		return res
 	}
+	if field, err := validateOptionalFields(rec, allowReserved); err != nil {
+		res.Status = StatusFail
+		res.SourceLocation = field
+		res.Message = err.Error()
+		res.Remediation = "use valid public HTTPS URLs and hostnames for optional recipe fields"
+		return res
+	}
 	res.Status = StatusPass
 	res.Points = res.MaxPoints
-	res.Message = "recipe schema_version, project metadata, and API profile are valid"
+	res.Message = "recipe passes ans-readiness.v1 schema, project metadata, and API profile checks"
 	return res
+}
+
+func validateOptionalFields(rec *Recipe, allowReserved bool) (string, error) {
+	optionalURLs := []struct {
+		field string
+		val   string
+	}{
+		{"project.homepage", rec.Project.Homepage},
+		{"project.docs_url", rec.Project.DocsURL},
+		{"ans.base_url", rec.ANS.BaseURL},
+		{"ans.transparency_url", rec.ANS.TransparencyURL},
+	}
+	for _, item := range optionalURLs {
+		if item.val == "" {
+			continue
+		}
+		if err := validatePublicHTTPSURL(item.val, false, allowReserved); err != nil {
+			return item.field, err
+		}
+	}
+	if rec.Evidence != nil {
+		for idx, host := range rec.Evidence.Allowlist {
+			if err := validateHost(host, allowReserved); err != nil {
+				return fmt.Sprintf("evidence.allowlist[%d]", idx), err
+			}
+		}
+	}
+	return "", nil
 }
 
 func checkSourceProvenance(rec *Recipe, ts string) CheckResult {
@@ -308,7 +351,7 @@ func checkSourceProvenance(rec *Recipe, ts string) CheckResult {
 }
 
 func checkInstallPins(rec *Recipe, ts string) CheckResult {
-	res := newCheck("RCP-003", categoryRecipe, ApplicabilityMandatory, SeverityHigh, checkWeightStandard, false, ts)
+	res := newCheck("RCP-003", categoryRecipe, ApplicabilityMandatory, SeverityMedium, checkWeightStandard, false, ts)
 	semverRe := regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 	inst := rec.ANS.Install
 	if !semverRe.MatchString(inst.Version) {
@@ -447,6 +490,7 @@ func checkProtocolAndTransport(rec *Recipe, ts string) CheckResult {
 		res.Remediation = "set endpoint.transports to [\"STREAMABLE-HTTP\"]"
 		return res
 	}
+	seen := make(map[string]bool, len(rec.Endpoint.Transports))
 	for idx, tr := range rec.Endpoint.Transports {
 		if tr != transportStreamHTTP {
 			res.Status = StatusFail
@@ -455,6 +499,14 @@ func checkProtocolAndTransport(rec *Recipe, ts string) CheckResult {
 			res.Remediation = "use STREAMABLE-HTTP for v1 remote MCP recipes"
 			return res
 		}
+		if seen[tr] {
+			res.Status = StatusFail
+			res.SourceLocation = fmt.Sprintf("endpoint.transports[%d]", idx)
+			res.Message = fmt.Sprintf("duplicate transport %q", tr)
+			res.Remediation = "list each supported transport once"
+			return res
+		}
+		seen[tr] = true
 	}
 	res.Status = StatusPass
 	res.Points = res.MaxPoints
@@ -463,7 +515,7 @@ func checkProtocolAndTransport(rec *Recipe, ts string) CheckResult {
 }
 
 func checkFunctionsAndTests(rec *Recipe, ts string) CheckResult {
-	res := newCheck("END-003", categoryEndpoint, ApplicabilityMandatory, SeverityHigh, checkWeightStandard, false, ts)
+	res := newCheck("END-003", categoryEndpoint, ApplicabilityMandatory, SeverityMedium, checkWeightStandard, false, ts)
 	if len(rec.Endpoint.Functions) > maxFunctionsCount {
 		res.Status = StatusFail
 		res.SourceLocation = "endpoint.functions"
@@ -540,6 +592,13 @@ func checkIdentityConsistency(rec *Recipe, allowReserved bool, ts string) CheckR
 		res.Remediation = "use a valid RFC 1123 FQDN"
 		return res
 	}
+	if !strings.HasPrefix(rec.Identity.Version, "v") {
+		res.Status = StatusFail
+		res.SourceLocation = "identity.version"
+		res.Message = fmt.Sprintf("identity.version %q must start with 'v'", rec.Identity.Version)
+		res.Remediation = "set identity.version to vMAJOR.MINOR.PATCH"
+		return res
+	}
 	if _, err := models.ParseVersion(rec.Identity.Version); err != nil {
 		res.Status = StatusFail
 		res.SourceLocation = "identity.version"
@@ -548,7 +607,14 @@ func checkIdentityConsistency(rec *Recipe, allowReserved bool, ts string) CheckR
 		return res
 	}
 	u, err := url.Parse(rec.Endpoint.URL)
-	if err != nil || !strings.EqualFold(u.Hostname(), rec.Identity.Host) {
+	if err != nil {
+		res.Status = StatusFail
+		res.SourceLocation = "endpoint.url"
+		res.Message = fmt.Sprintf("invalid endpoint.url: %v", err)
+		res.Remediation = "provide a valid HTTPS endpoint.url matching identity.host"
+		return res
+	}
+	if !strings.EqualFold(u.Hostname(), rec.Identity.Host) {
 		res.Status = StatusFail
 		res.SourceLocation = "endpoint.url"
 		res.Message = fmt.Sprintf("endpoint host %q does not match identity.host %q", u.Hostname(), rec.Identity.Host)
@@ -585,44 +651,42 @@ func checkLocalSDKFixture(ctx context.Context, rec *Recipe, ts string) CheckResu
 }
 
 func checkLiveIdentity(rec *Recipe, online bool, ts string) CheckResult {
-	res := newCheck("LIV-001", categoryLive, ApplicabilityOptional, SeverityHigh, 0, false, ts)
+	res := newCheck("LIV-001", categoryLive, ApplicabilityUnsupported, SeverityHigh, 0, false, ts)
 	if !online {
 		res.Status = StatusNotRun
-		res.Message = "live RA/DNS identity lookup not run in offline mode"
-		res.Remediation = "run with --profile ote --online and explicit operator credentials for read-only live checks"
+		res.Message = "live RA/DNS identity lookup not run in offline mode (online probes not yet supported)"
+		res.Remediation = "no action required for offline readiness; read-only live checks will be enabled in a future release"
 		return res
 	}
 	if rec.Identity.AgentID == "" || rec.ANS.BaseURL == "" {
 		res.Status = StatusNotRun
-		res.Message = "live RA lookup skipped: identity.agent_id and ans.base_url are required for read-only OTE verification"
-		res.Remediation = "supply operator-verified identity.agent_id and ans.base_url"
+		res.Message = "live RA lookup skipped: identity.agent_id and ans.base_url are not set, and online probes are not yet supported"
+		res.Remediation = "no action required for offline readiness; read-only live checks will be enabled in a future release"
 		return res
 	}
 	res.Status = StatusNotRun
-	res.Applicability = ApplicabilityUnsupported
-	res.Message = "online RA/DNS read-only verification is not yet enabled in this SDK development build"
-	res.Remediation = "re-run once read-only OTE probes are enabled; do not treat offline results as live identity"
+	res.Message = "online RA/DNS read-only verification is not yet enabled in this SDK build"
+	res.Remediation = "offline checks remain authoritative; do not treat offline results as live identity"
 	return res
 }
 
 func checkLiveTransparency(rec *Recipe, online bool, ts string) CheckResult {
-	res := newCheck("LIV-002", categoryLive, ApplicabilityOptional, SeverityHigh, 0, false, ts)
+	res := newCheck("LIV-002", categoryLive, ApplicabilityUnsupported, SeverityHigh, 0, false, ts)
 	if !online {
 		res.Status = StatusNotRun
-		res.Message = "live transparency log / SCITT check not run in offline mode"
-		res.Remediation = "run with --profile ote --online and explicit ans.transparency_url when live evidence is needed"
+		res.Message = "live transparency log / SCITT check not run in offline mode (online probes not yet supported)"
+		res.Remediation = "no action required for offline readiness; transparency log verification will be enabled in a future release"
 		return res
 	}
 	if rec.ANS.TransparencyURL == "" {
 		res.Status = StatusNotRun
-		res.Message = "live transparency check skipped: ans.transparency_url is not set"
-		res.Remediation = "set ans.transparency_url to an approved HTTPS transparency log origin"
+		res.Message = "live transparency check skipped: ans.transparency_url is not set, and online probes are not yet supported"
+		res.Remediation = "no action required for offline readiness; transparency log verification will be enabled in a future release"
 		return res
 	}
 	res.Status = StatusNotRun
-	res.Applicability = ApplicabilityUnsupported
 	res.Message = "online transparency log receipt/checkpoint verification is deferred pending upstream trust-store support"
-	res.Remediation = "track upstream SDK trust-store release; offline checks remain authoritative for PR readiness"
+	res.Remediation = "offline checks remain authoritative for PR readiness"
 	return res
 }
 
@@ -658,8 +722,7 @@ func computePolicy(checks []CheckResult, minScore int, failOn Severity) PolicySu
 
 		if c.Status == StatusFail {
 			summary.SeverityCounts[string(c.Severity)]++
-			if c.HardGate || severityAtLeast(c.Severity, failOn) ||
-				(c.Applicability == ApplicabilityMandatory && c.Severity == SeverityHigh) {
+			if c.HardGate || severityAtLeast(c.Severity, failOn) {
 				summary.PolicyPass = false
 				summary.HardGatesFailed = append(summary.HardGatesFailed, c.CheckID)
 			}
@@ -709,10 +772,14 @@ func scoreToGrade(score int) string {
 	}
 }
 
-func buildEvidenceScope(rec *Recipe, checks []CheckResult, online bool) EvidenceScope {
-	mode := networkOffline
-	if rec.Evidence != nil && rec.Evidence.Network != "" {
-		mode = rec.Evidence.Network
+func buildEvidenceScope(rec *Recipe, checks []CheckResult, allowReserved, online bool) EvidenceScope {
+	declared := ""
+	if rec.Evidence != nil {
+		declared = rec.Evidence.Network
+	}
+	exercised := networkOffline
+	if allowReserved {
+		exercised = networkLocalFixture
 	}
 	recipePass := true
 	for _, c := range checks {
@@ -732,7 +799,9 @@ func buildEvidenceScope(rec *Recipe, checks []CheckResult, online bool) Evidence
 		ClientTested:         false,
 		LiveIdentityVerified: false,
 		LiveEvidenceStale:    false,
-		NetworkMode:          mode,
+		DeclaredNetwork:      declared,
+		ExercisedNetwork:     exercised,
+		NetworkMode:          exercised,
 		Notes:                notes,
 	}
 }

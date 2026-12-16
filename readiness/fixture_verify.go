@@ -139,10 +139,10 @@ func buildFixtureBadge(host, version string, status models.BadgeStatus, serverFP
 					},
 					Attestations: models.Attestations{
 						DomainValidation: "LOCAL-FIXTURE",
-						ServerCert: &models.CertAttestationV1{
+						ServerCerts: []models.AttestedCert{{
 							Fingerprint: serverFP,
-							Type:        "X509-DV-SERVER",
-						},
+							Type:        string(models.CertTypeX509DVServer),
+						}},
 					},
 					IssuedAt:  now,
 					Timestamp: now,

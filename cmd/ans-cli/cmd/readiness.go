@@ -54,6 +54,7 @@ func buildReadinessCheckCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "check",
 		Short:        "Run readiness checks against an ans.json or ans.yaml recipe",
+		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {
 			return runReadinessCheck(c, readinessCheckParams{
@@ -158,6 +159,7 @@ func buildReadinessDoctorCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:          "doctor",
 		Short:        "Inspect missing prerequisites and actionable fixes for a recipe",
+		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {
 			art, err := readiness.Evaluate(context.Background(), readiness.CheckOptions{
@@ -204,6 +206,7 @@ func buildReadinessSchemaCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "schema",
 		Short: "Print the pinned embedded readiness JSON Schema or its SHA-256 digest",
+		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			data, err := readiness.SchemaBytes(schemaVersion)
 			if err != nil {

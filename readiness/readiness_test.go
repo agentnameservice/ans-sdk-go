@@ -566,6 +566,13 @@ func TestAdditionalNegativeCheckBranchesAndSARIF(t *testing.T) {
 			wantCheck: "END-003",
 		},
 		{
+			name: "malformed_endpoint_port_no_panic",
+			mutate: func(s string) string {
+				return strings.Replace(s, "https://mcp.acme-agent.org/mcp", "https://mcp.acme-agent.org:badport/mcp", 1)
+			},
+			wantCheck: "IDN-001",
+		},
+		{
 			name:      "bad_identity_version",
 			mutate:    func(s string) string { return strings.Replace(s, `"version": "v1.0.0"`, `"version": "not-semver"`, 1) },
 			wantCheck: "IDN-001",
@@ -618,5 +625,153 @@ func TestAdditionalNegativeCheckBranchesAndSARIF(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSchemaParityRegressionJSONAndYAML(t *testing.T) {
+	cases := []struct {
+		name       string
+		mutateJSON func(string) string
+		mutateYAML func(string) string
+	}{
+		{
+			name:       "identity_version_missing_v_prefix",
+			mutateJSON: func(s string) string { return strings.Replace(s, `"version": "v1.0.0"`, `"version": "1.0.0"`, 1) },
+			mutateYAML: func(s string) string { return strings.Replace(s, "version: v1.0.0", "version: 1.0.0", 1) },
+		},
+		{
+			name: "duplicate_streamable_http_transport",
+			mutateJSON: func(s string) string {
+				return strings.Replace(s, `["STREAMABLE-HTTP"]`, `["STREAMABLE-HTTP", "STREAMABLE-HTTP"]`, 1)
+			},
+			mutateYAML: func(s string) string {
+				return strings.Replace(s, "- STREAMABLE-HTTP", "- STREAMABLE-HTTP\n    - STREAMABLE-HTTP", 1)
+			},
+		},
+		{
+			name:       "invalid_evidence_network_online",
+			mutateJSON: func(s string) string { return strings.Replace(s, `"network": "offline"`, `"network": "online"`, 1) },
+			mutateYAML: func(s string) string { return strings.Replace(s, "network: offline", "network: online", 1) },
+		},
+		{
+			name: "http_ans_base_url",
+			mutateJSON: func(s string) string {
+				return strings.Replace(s, `"api_profile": "v1",`, `"api_profile": "v1", "base_url": "http://api.ote-godaddy.com",`, 1)
+			},
+			mutateYAML: func(s string) string {
+				return strings.Replace(s, "api_profile: v1", "api_profile: v1\n  base_url: http://api.ote-godaddy.com", 1)
+			},
+		},
+		{
+			name: "http_project_homepage",
+			mutateJSON: func(s string) string {
+				return strings.Replace(s, `"name": "Acme Remote MCP",`, `"name": "Acme Remote MCP", "homepage": "http://acme-agent.org",`, 1)
+			},
+			mutateYAML: func(s string) string {
+				return strings.Replace(s, "name: Acme Remote MCP", "name: Acme Remote MCP\n  homepage: http://acme-agent.org", 1)
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		for _, ext := range []string{"json", "yaml"} {
+			t.Run(tc.name+"_"+ext, func(t *testing.T) {
+				dir := t.TempDir()
+				p := filepath.Join(dir, "ans."+ext)
+				content := tc.mutateJSON(validJSONRecipe)
+				if ext == "yaml" {
+					content = tc.mutateYAML(validYAMLRecipe)
+				}
+				if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				art, err := readiness.Evaluate(context.Background(), readiness.CheckOptions{
+					RecipePath: p,
+					Profile:    readiness.ProfilePR,
+					Now:        fixedClock,
+				})
+				if err != nil {
+					t.Fatalf("Evaluate: %v", err)
+				}
+				if art.Policy.PolicyPass || art.Policy.ReadinessPass {
+					t.Fatalf("expected %s (%s) to fail policy & readiness, got: %+v", tc.name, ext, art.Policy)
+				}
+			})
+		}
+	}
+}
+
+func TestDeclaredVsExercisedNetworkAndDoctorWording(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "ans.json")
+	content := strings.Replace(validJSONRecipe, `"network": "offline"`, `"network": "ote-readonly"`, 1)
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	art, err := readiness.Evaluate(context.Background(), readiness.CheckOptions{
+		RecipePath: p,
+		Profile:    readiness.ProfilePR,
+		Now:        fixedClock,
+	})
+	if err != nil {
+		t.Fatalf("Evaluate: %v", err)
+	}
+	if art.EvidenceScope.DeclaredNetwork != "ote-readonly" {
+		t.Fatalf("DeclaredNetwork = %q, want ote-readonly", art.EvidenceScope.DeclaredNetwork)
+	}
+	if art.EvidenceScope.ExercisedNetwork != "offline" || art.EvidenceScope.NetworkMode != "offline" {
+		t.Fatalf("expected offline exercised network, got: %+v", art.EvidenceScope)
+	}
+	doc := readiness.RenderDoctor(art)
+	if strings.Contains(doc, "operator credentials") || strings.Contains(doc, "--online") {
+		t.Fatalf("doctor must not recommend unsupported --online/credentials: %s", doc)
+	}
+}
+
+func TestScoringMinScoreAndFailOnSeverity(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "ans.json")
+	// Passes JSON Schema (RCP-001) but fails non-hard-gate END-003 (medium, 10 pts) -> 90/100.
+	content := strings.Replace(validJSONRecipe, `"setup": "local-loopback-tls-mcpecho"`, `"setup": "custom-unlisted-step"`, 1)
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default (min-score=75, fail-on-severity=critical): 90/100 passes.
+	art, err := readiness.Evaluate(context.Background(), readiness.CheckOptions{
+		RecipePath: p,
+		Now:        fixedClock,
+	})
+	if err != nil {
+		t.Fatalf("Evaluate default: %v", err)
+	}
+	if art.Policy.Score != 90 || !art.Policy.PolicyPass || !art.Policy.ReadinessPass {
+		t.Fatalf("expected 90/100 pass at default threshold, got: %+v", art.Policy)
+	}
+
+	// Raising --min-score to 95 fails readiness while policy_pass stays true.
+	artHighMin, err := readiness.Evaluate(context.Background(), readiness.CheckOptions{
+		RecipePath: p,
+		MinScore:   95,
+		Now:        fixedClock,
+	})
+	if err != nil {
+		t.Fatalf("Evaluate min-score=95: %v", err)
+	}
+	if !artHighMin.Policy.PolicyPass || artHighMin.Policy.ReadinessPass {
+		t.Fatalf("expected policy_pass=true, readiness_pass=false at min-score=95, got: %+v", artHighMin.Policy)
+	}
+
+	// Lowering --fail-on-severity to medium blocks policy_pass.
+	artMedGate, err := readiness.Evaluate(context.Background(), readiness.CheckOptions{
+		RecipePath:     p,
+		FailOnSeverity: readiness.SeverityMedium,
+		Now:            fixedClock,
+	})
+	if err != nil {
+		t.Fatalf("Evaluate fail-on-severity=medium: %v", err)
+	}
+	if artMedGate.Policy.PolicyPass || artMedGate.Policy.ReadinessPass {
+		t.Fatalf("expected policy_pass=false at fail-on-severity=medium, got: %+v", artMedGate.Policy)
 	}
 }

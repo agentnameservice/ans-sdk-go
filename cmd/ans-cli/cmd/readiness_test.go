@@ -143,4 +143,16 @@ func TestReadinessCheckAndDoctorCommands(t *testing.T) {
 	if !errors.As(err, &exitErr) || exitErr.Code != readiness.ExitCodePolicyFailure {
 		t.Fatalf("expected ExitError code 1, got: %v", err)
 	}
+
+	// Unexpected positional arguments must be rejected on check and doctor.
+	for _, sub := range []string{"check", "doctor", "schema"} {
+		out.Reset()
+		root = buildRootCmd()
+		root.SetOut(&out)
+		root.SetErr(&out)
+		root.SetArgs([]string{"readiness", sub, "unexpected.json"})
+		if err := root.Execute(); err == nil {
+			t.Fatalf("expected error for unexpected positional arg on readiness %s", sub)
+		}
+	}
 }
