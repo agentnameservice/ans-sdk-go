@@ -98,15 +98,33 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 #v7.1.0
+        with:
+          go-version: "1.26.x"
 
       - name: Run alpha version and isolation regression tests
         run: |
           bash -n scripts/alpha-version.sh scripts/alpha-version_test.sh
           bash scripts/alpha-version_test.sh
 
-      - name: Validate .goreleaser.yaml schema
+      - name: Verify GoReleaser snapshot build and archive layout
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: check
+          args: release --snapshot --clean --skip=publish
+
+      - name: Assert expected archives and checksums.txt exist
+        run: |
+          test -s dist/checksums.txt
+          for target in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
+            grep -qE "^[0-9a-f]{64}  ans-cli_.*_${target}$" dist/checksums.txt || {
+              echo "::error::Missing expected archive target ${target} in dist/checksums.txt" >&2
+              exit 1
+            }
+          done
+          cat dist/checksums.txt
