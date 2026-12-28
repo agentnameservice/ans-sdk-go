@@ -53,6 +53,7 @@ brews:
   - name: ans-cli
     ids:
       - ans-cli
+    skip_upload: auto
     repository:
       owner: agentnameservice
       name: homebrew-ans
@@ -76,6 +77,7 @@ scoops:
   - name: ans-cli
     ids:
       - ans-cli
+    skip_upload: auto
     repository:
       owner: agentnameservice
       name: scoop-ans
@@ -104,6 +106,7 @@ changelog:
 
 release:
   mode: append
+  prerelease: auto
   github:
     owner: agentnameservice
     name: ans-sdk-go

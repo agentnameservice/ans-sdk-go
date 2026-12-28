@@ -92,6 +92,19 @@ go build -o ans-cli .
 
 The binary is written to the current directory.
 
+### Install an alpha prerelease (opt-in)
+
+Early preview builds are published as GitHub Pre-releases with tags of the form `vX.Y.Z-alpha.N` (for example `v0.3.0-alpha.1`). Alpha releases never overwrite Homebrew, Scoop, `go install ...@latest`, or GitHub's `releases/latest` pointer.
+
+- Browse prereleases: <https://github.com/agentnameservice/ans-sdk-go/releases>
+- Download the matching `ans-cli_<version>_<os>_<arch>.tar.gz` (or `.zip` on Windows) and verify its SHA-256 digest against `checksums.txt`, or install with Go:
+
+```bash
+go install github.com/agentnameservice/ans-sdk-go/cmd/ans-cli@v<X.Y.Z>-alpha.<N>
+```
+
+> Alpha builds may introduce breaking flag or output changes before the corresponding stable release. Pin exact tags in CI workflows.
+
 ## Configuration
 
 The CLI can be configured using environment variables or command-line flags:

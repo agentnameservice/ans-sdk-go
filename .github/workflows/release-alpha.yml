@@ -1,0 +1,201 @@
+# Publishes opt-in SemVer alpha prereleases (`vX.Y.Z-alpha.N`) of the Go SDK
+# and `ans-cli` binaries without affecting stable releases, GitHub's `latest`
+# release pointer, Homebrew (`homebrew-ans`), Scoop (`scoop-ans`), or
+# `release-please` state.
+#
+# Maintainers can trigger an alpha release either:
+#   1. Manually via Actions -> "Release Alpha" (defaults to dry_run: true), or
+#   2. By pushing a signed tag matching `vX.Y.Z-alpha.N` on a commit reachable from `main`.
+name: Release Alpha
+
+on:
+  push:
+    tags:
+      - "v*.*.*-alpha.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Exact alpha tag (e.g. v0.3.0-alpha.1) or 'auto' for next sequential alpha"
+        required: false
+        default: "auto"
+        type: string
+      ref:
+        description: "Target ref on main to tag (branch or commit SHA reachable from origin/main)"
+        required: false
+        default: "main"
+        type: string
+      dry_run:
+        description: "Preview tag and build snapshot archives without creating a tag or release"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-alpha
+  cancel-in-progress: false
+
+jobs:
+  release-alpha:
+    name: Build & publish alpha prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.x"
+
+      - name: Resolve and validate alpha tag and target commit
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git fetch origin main --tags
+
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            TAG="$(bash scripts/alpha-version.sh validate "${REF_NAME}")"
+            TARGET_SHA="$(git rev-parse HEAD)"
+            DRY_RUN="false"
+            CREATE_TAG="false"
+          else
+            DRY_RUN="${INPUT_DRY_RUN:-true}"
+            CREATE_TAG="true"
+            TARGET_REF="${INPUT_REF:-main}"
+            if [[ "${TARGET_REF}" == "main" ]]; then
+              TARGET_SHA="$(git rev-parse origin/main)"
+            else
+              TARGET_SHA="$(git rev-parse "${TARGET_REF}^{commit}")"
+            fi
+
+            REQ_VER="${INPUT_VERSION:-auto}"
+            if [[ -z "${REQ_VER}" || "${REQ_VER}" == "auto" ]]; then
+              TAG="$(bash scripts/alpha-version.sh next)"
+            else
+              TAG="$(bash scripts/alpha-version.sh validate "${REQ_VER}")"
+            fi
+
+            if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+              echo "::error::Tag ${TAG} already exists; choose a newer alpha number." >&2
+              exit 1
+            fi
+          fi
+
+          # Ensure alpha tags are only cut from commits reviewed and landed on main.
+          if ! git merge-base --is-ancestor "${TARGET_SHA}" origin/main; then
+            echo "::error::Commit ${TARGET_SHA} is not reachable from origin/main; merge changes to main before publishing an alpha release." >&2
+            exit 1
+          fi
+
+          git checkout --detach "${TARGET_SHA}"
+
+          {
+            echo "tag=${TAG}"
+            echo "sha=${TARGET_SHA}"
+            echo "dry_run=${DRY_RUN}"
+            echo "create_tag=${CREATE_TAG}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "Resolved alpha release: tag=${TAG} sha=${TARGET_SHA} dry_run=${DRY_RUN}"
+
+      - name: Run build and race-enabled test suite gate
+        run: |
+          go build ./...
+          go test -race -count=1 ./...
+          bash scripts/alpha-version_test.sh
+
+      - name: Dry-run snapshot build (no tag or release published)
+        if: steps.resolve.outputs.dry_run == 'true'
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean --skip=publish,homebrew,scoop
+
+      - name: Record dry-run summary
+        if: steps.resolve.outputs.dry_run == 'true'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          {
+            echo "### Alpha Release Dry Run"
+            echo "- **Planned tag:** \`${TAG}\`"
+            echo "- **Target commit:** \`${SHA}\`"
+            echo "- **Result:** Tests and GoReleaser snapshot build passed. No tag or GitHub Release was created."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Create and push annotated alpha tag
+        if: steps.resolve.outputs.dry_run == 'false' && steps.resolve.outputs.create_tag == 'true'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          SHA: ${{ steps.resolve.outputs.sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" "${SHA}" -m "Alpha prerelease ${TAG}"
+          git push origin "refs/tags/${TAG}"
+
+      - name: Create GitHub Pre-release (never marks latest)
+        if: steps.resolve.outputs.dry_run == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            echo "GitHub release ${TAG} already exists; proceeding to attach binaries."
+            exit 0
+          fi
+
+          STRIPPED="${TAG#v}"
+          NOTES_FILE="${RUNNER_TEMP}/alpha-notes.md"
+          cat > "${NOTES_FILE}" << EOF
+          > **Alpha prerelease (\`${TAG}\`)** — Early preview intended for testing and integration validation. APIs, flags, and output formats may change before the stable release. Stable Homebrew, Scoop, \`go get @latest\`, and GitHub \`releases/latest\` channels are unaffected.
+
+          ### Opt-in installation
+
+          - **Go SDK / CLI:**
+            \`\`\`sh
+            go get github.com/agentnameservice/ans-sdk-go@${TAG}
+            go install github.com/agentnameservice/ans-sdk-go/cmd/ans-cli@${TAG}
+            \`\`\`
+          - **Prebuilt binary (verify with \`checksums.txt\`):**
+            \`ans-cli_${STRIPPED}_<os>_<arch>.tar.gz\` (Linux/macOS) or \`ans-cli_${STRIPPED}_windows_<arch>.zip\` (Windows).
+
+          ---
+          EOF
+
+          gh release create "${TAG}" \
+            --repo "${REPO}" \
+            --verify-tag \
+            --title "${TAG}" \
+            --prerelease \
+            --latest=false \
+            --notes-file "${NOTES_FILE}" \
+            --generate-notes
+
+      - name: Build and upload ans-cli alpha archives + checksums.txt
+        if: steps.resolve.outputs.dry_run == 'false'
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean --skip=homebrew,scoop
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Intentionally omit Homebrew/Scoop tap credentials; --skip=homebrew,scoop
+          # bypasses both pipes entirely and .goreleaser.yaml also sets skip_upload: auto.
