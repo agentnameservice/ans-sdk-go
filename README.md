@@ -47,6 +47,8 @@ scoop bucket add ans https://github.com/agentnameservice/scoop-ans
 scoop install ans/ans-cli
 ```
 
+Opt-in alpha prereleases (`vX.Y.Z-alpha.N`) are published as GitHub Pre-releases without affecting Homebrew, Scoop, or `@latest`; see [cmd/ans-cli/README.md#install-an-alpha-prerelease-opt-in](cmd/ans-cli/README.md#install-an-alpha-prerelease-opt-in) and [RELEASING.md](RELEASING.md).
+
 ### Authenticate
 
 ```bash
