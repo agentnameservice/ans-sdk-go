@@ -123,7 +123,7 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --snapshot --clean --skip=publish
+          args: release --snapshot --clean --skip=publish,homebrew,scoop
 
       - name: Record dry-run summary
         if: steps.resolve.outputs.dry_run == 'true'
@@ -181,6 +181,7 @@ jobs:
 
           gh release create "${TAG}" \
             --repo "${REPO}" \
+            --verify-tag \
             --title "${TAG}" \
             --prerelease \
             --latest=false \
@@ -193,8 +194,8 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: release --clean --skip=homebrew,scoop
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Intentionally omit Homebrew/Scoop tap credentials; .goreleaser.yaml also
-          # sets skip_upload: auto so alpha tags never touch stable package managers.
+          # Intentionally omit Homebrew/Scoop tap credentials; --skip=homebrew,scoop
+          # bypasses both pipes entirely and .goreleaser.yaml also sets skip_upload: auto.

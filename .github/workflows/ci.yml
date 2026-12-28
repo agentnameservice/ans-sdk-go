@@ -116,11 +116,13 @@ jobs:
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --snapshot --clean --skip=publish
+          args: release --snapshot --clean --skip=publish,homebrew,scoop
 
-      - name: Assert expected archives and checksums.txt exist
+      - name: Assert expected archives, checksums.txt, and skipped package managers
         run: |
           test -s dist/checksums.txt
+          test ! -e dist/homebrew
+          test ! -e dist/scoop
           for target in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
             grep -qE "^[0-9a-f]{64}  ans-cli_.*_${target}$" dist/checksums.txt || {
               echo "::error::Missing expected archive target ${target} in dist/checksums.txt" >&2

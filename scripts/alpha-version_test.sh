@@ -94,5 +94,7 @@ if grep -q 'HOMEBREW_SCOOP_TAP_ANS_PAT' "${WF}"; then
 fi
 grep -q -- '--prerelease' "${WF}" || { echo "FAIL: release-alpha.yml must pass --prerelease" >&2; exit 1; }
 grep -q -- '--latest=false' "${WF}" || { echo "FAIL: release-alpha.yml must pass --latest=false" >&2; exit 1; }
+grep -q -- '--verify-tag' "${WF}" || { echo "FAIL: release-alpha.yml must pass --verify-tag" >&2; exit 1; }
+grep -q -- '--skip=homebrew,scoop' "${WF}" || { echo "FAIL: release-alpha.yml must skip homebrew and scoop pipes" >&2; exit 1; }
 grep -q 'go test -race' "${WF}" || { echo "FAIL: release-alpha.yml must run go test -race gate" >&2; exit 1; }
 echo "PASS: release-alpha.yml safety invariants"
