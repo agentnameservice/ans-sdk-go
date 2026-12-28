@@ -92,6 +92,7 @@ if grep -q 'HOMEBREW_SCOOP_TAP_ANS_PAT' "${WF}"; then
   echo "FAIL: release-alpha.yml must never pass HOMEBREW_SCOOP_TAP_ANS_PAT" >&2
   exit 1
 fi
+grep -q '"v\*\.\*\.\*-alpha\.\*"' "${WF}" || { echo "FAIL: release-alpha.yml push.tags must use valid GitHub Actions glob v*.*.*-alpha.*" >&2; exit 1; }
 grep -q -- '--prerelease' "${WF}" || { echo "FAIL: release-alpha.yml must pass --prerelease" >&2; exit 1; }
 grep -q -- '--latest=false' "${WF}" || { echo "FAIL: release-alpha.yml must pass --latest=false" >&2; exit 1; }
 grep -q -- '--verify-tag' "${WF}" || { echo "FAIL: release-alpha.yml must pass --verify-tag" >&2; exit 1; }
